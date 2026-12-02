@@ -13,7 +13,11 @@ import kotlin.math.round
  * otherwise sixteenths. Needs subdivision 4 (16th grid) or 2 (8th grid).
  */
 object AlphaTex {
-    fun render(chart: Chart): String {
+    /**
+     * @param editGrid write every grid step (all 16ths), so each step is a
+     *   tappable beat in alphaTab while editing.
+     */
+    fun render(chart: Chart, editGrid: Boolean = false): String {
         require(chart.subdivision == 4 || chart.subdivision == 2) {
             "alphaTex rendering supports subdivision 2 or 4, got ${chart.subdivision}"
         }
@@ -30,11 +34,11 @@ object AlphaTex {
         sb.append("\\tempo ").append(round(chart.tempoBpm).toInt().coerceAtLeast(1)).append("\n.\n")
         sb.append("\\track \"Drums\"\n\\instrument percussion\n")
         for (i in Instrument.entries) sb.append("\\articulation ${i.name} ${i.gmNote}\n")
-        sb.append("\\ts ${chart.timeSignature[0]} ${chart.timeSignature[1]}\n")
+        sb.append("\\ts ${chart.timeSignature[0]} ${chart.timeSignature[1]}\n\\clef neutral\n")
 
         val bars = (0 until chart.barCount).map { bar ->
             (0 until bpb).joinToString(" ") { beatInBar ->
-                renderBeat((bar * bpb + beatInBar) * sub, sub, steps)
+                renderBeat((bar * bpb + beatInBar) * sub, sub, steps, editGrid)
             }
         }
         sb.append(bars.joinToString(" |\n"))
@@ -42,9 +46,11 @@ object AlphaTex {
         return sb.toString()
     }
 
-    private fun renderBeat(firstStep: Int, sub: Int, steps: Map<Int, Set<Instrument>>): String {
+    private fun renderBeat(firstStep: Int, sub: Int, steps: Map<Int, Set<Instrument>>, editGrid: Boolean): String {
         val hits = (0 until sub).map { steps[firstStep + it] }
         val used = hits.indices.filter { hits[it] != null }
+        val dur = if (sub == 4) 16 else 8
+        if (editGrid) return hits.joinToString(" ") { h -> h?.let { "${chord(it)}.$dur" } ?: "r.$dur" }
         return when {
             used.isEmpty() -> "r.4"
             used == listOf(0) -> "${chord(hits[0]!!)}.4"

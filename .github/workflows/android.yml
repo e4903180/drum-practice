@@ -1,0 +1,26 @@
+name: android
+on:
+  push:
+    branches: [main]
+    paths: ["app-android/**", "web/**", "core/**", "*.gradle.kts", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["app-android/**", "web/**", "core/**", "*.gradle.kts", ".github/workflows/android.yml"]
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  assemble:
+    runs-on: ubuntu-latest  # has the Android SDK preinstalled
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }  # versionCode = commit count
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: cd app-android && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: app-android/build/outputs/apk/debug/*.apk
+          retention-days: 7
