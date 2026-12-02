@@ -51,7 +51,9 @@ def _set_status(job: str, **kw):
         p = _status_path(job)
         cur = json.loads(p.read_text()) if p.exists() else {}
         cur.update(kw)
-        p.write_text(json.dumps(cur))
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cur))
+        os.replace(tmp, p)  # atomic, so readers never see a half-written file
 
 
 def _worker():
@@ -96,9 +98,10 @@ def _job(job: str) -> dict:
     if not all(c in "0123456789abcdef" for c in job) or len(job) != 32:
         raise HTTPException(404)
     p = _status_path(job)
-    if not p.exists():
-        raise HTTPException(404)
-    return json.loads(p.read_text())
+    with _lock:
+        if not p.exists():
+            raise HTTPException(404)
+        return json.loads(p.read_text())
 
 
 @app.get("/jobs/{job}", dependencies=[Depends(_auth)])
