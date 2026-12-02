@@ -60,6 +60,7 @@ fun LibraryScreen(store: SongStore, onOpen: (Song) -> Unit) {
     var showSettings by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(prefs(ctx).getString("server", "http://192.168.1.10:8765")!!) }
     var token by remember { mutableStateOf(prefs(ctx).getString("token", "")!!) }
+    var latency by remember { mutableStateOf(prefs(ctx).getInt("latency_ms", 0).toString()) }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -115,11 +116,14 @@ fun LibraryScreen(store: SongStore, onOpen: (Song) -> Unit) {
                 Column {
                     OutlinedTextField(server, { server = it }, label = { Text("網址") }, singleLine = true)
                     OutlinedTextField(token, { token = it }, label = { Text("Token（可留空）") }, singleLine = true)
+                    OutlinedTextField(latency, { latency = it.filter(Char::isDigit).take(3) },
+                        label = { Text("輸入延遲（毫秒，評分用）") }, singleLine = true)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    prefs(ctx).edit().putString("server", server.trim()).putString("token", token.trim()).apply()
+                    prefs(ctx).edit().putString("server", server.trim()).putString("token", token.trim())
+                        .putInt("latency_ms", latency.toIntOrNull() ?: 0).apply()
                     showSettings = false
                 }) { Text("儲存") }
             },
