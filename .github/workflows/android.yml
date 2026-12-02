@@ -2,9 +2,9 @@ name: android
 on:
   push:
     branches: [main]
-    paths: ["app-android/**", "core/**", "*.gradle.kts", ".github/workflows/android.yml"]
+    paths: ["app-android/**", "web/**", "core/**", "*.gradle.kts", ".github/workflows/android.yml"]
   pull_request:
-    paths: ["app-android/**", "core/**", "*.gradle.kts", ".github/workflows/android.yml"]
+    paths: ["app-android/**", "web/**", "core/**", "*.gradle.kts", ".github/workflows/android.yml"]
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true

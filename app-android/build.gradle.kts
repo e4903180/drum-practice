@@ -41,6 +41,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // chart.html + alphaTab are shared with iOS (web/ at the repo root)
+    sourceSets["main"].assets.srcDirs("../web")
 }
 
 dependencies {
