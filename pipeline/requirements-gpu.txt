@@ -1,0 +1,3 @@
+# Separation on the GPU PC. Install torch with CUDA first (see docs/setup-windows.md).
+-r requirements.txt
+audio-separator[gpu]>=0.30
