@@ -1,0 +1,137 @@
+package drum.core
+
+import kotlin.math.abs
+import kotlin.test.*
+
+private fun approx(expected: Double, actual: Double, eps: Double = 1e-9) =
+    assertTrue(abs(expected - actual) < eps, "expected $expected, got $actual")
+
+// 120 bpm, beat 0 at 0 s
+private fun chart(vararg ev: Pair<Double, Instrument>) = Chart(
+    title = "t", tempoBpm = 120.0, beats = (0..16).map { it * 0.5 },
+    events = ev.map { (b, i) -> ChartEvent(b * 0.5, b, i) },
+)
+
+class TempoMapTest {
+    private val tm = TempoMap(listOf(1.0, 1.5, 2.0, 3.0))
+
+    @Test fun interpolatesBetweenBeats() {
+        approx(0.5, tm.beatAt(1.25))
+        approx(2.5, tm.beatAt(2.5)) // slower last beat
+    }
+
+    @Test fun extrapolatesAtEdges() {
+        approx(-0.5, tm.beatAt(0.75))
+        approx(4.0, tm.beatAt(4.0))
+    }
+
+    @Test fun timeAtIsInverseOfBeatAt() {
+        for (t in listOf(0.2, 1.0, 1.3, 2.7, 5.0)) approx(t, tm.timeAt(tm.beatAt(t)))
+    }
+
+    @Test fun rejectsBadBeats() {
+        assertFailsWith<IllegalArgumentException> { TempoMap(listOf(1.0)) }
+        assertFailsWith<IllegalArgumentException> { TempoMap(listOf(1.0, 0.5)) }
+    }
+}
+
+class ChartJsonTest {
+    @Test fun parsesPipelineOutputAndIgnoresExtraKeys() {
+        val json = """{"version":1,"title":"Rock","timeSignature":[4,4],"tempoBpm":110.0,
+            "beats":[0.0,0.5,1.0],"subdivision":4,
+            "events":[{"time":0.01,"beat":0.0,"instrument":"KD","velocity":90}],
+            "config":{"separator":"demucs"}}"""
+        val c = Chart.fromJson(json)
+        assertEquals(Instrument.KD, c.events[0].instrument)
+        assertEquals(c, Chart.fromJson(c.toJson()))
+    }
+
+    @Test fun rejectsUnknownVersion() {
+        assertFails { Chart.fromJson("""{"version":2,"tempoBpm":1,"beats":[0,1],"events":[]}""") }
+    }
+
+    @Test fun barCount() {
+        assertEquals(1, chart().barCount)
+        assertEquals(2, chart(4.0 to Instrument.KD).barCount)
+    }
+}
+
+class PracticeTest {
+    @Test fun loopSnapsToBarsAndSeeksBack() {
+        val s = PracticeSession(chart())
+        val loop = s.setLoop(5.5, 4.2)
+        assertEquals(LoopRegion(4.0, 8.0), loop)
+        assertEquals(2.0 to 4.0, s.loopTimes())
+        assertNull(s.seekIfNeeded(3.0))
+        approx(2.0, s.seekIfNeeded(4.0)!!)
+        approx(2.0, s.seekIfNeeded(0.5)!!)
+        s.clearLoop()
+        assertNull(s.seekIfNeeded(10.0))
+    }
+
+    @Test fun unsnappedLoop() {
+        val s = PracticeSession(chart())
+        assertEquals(LoopRegion(1.5, 2.5), s.setLoop(1.5, 2.5, snapToBars = false))
+    }
+
+    @Test fun speedLimits() {
+        val s = PracticeSession(chart())
+        s.setSpeed(0.5)
+        assertEquals(0.5, s.speed)
+        assertFailsWith<IllegalArgumentException> { s.setSpeed(3.0) }
+    }
+
+    @Test fun ticksAndCountIn() {
+        val s = PracticeSession(chart())
+        assertEquals(1920, s.alphaTabTickAt(1.0))
+        assertEquals(listOf(0.0, 0.5, 1.0, 1.5), s.countInClicks(2.0))
+    }
+}
+
+class ChartEditorTest {
+    @Test fun toggleUndoRedo() {
+        val ed = ChartEditor(chart(0.0 to Instrument.KD))
+        assertTrue(ed.toggle(1.02, Instrument.SD)) // snaps to 1.0
+        assertTrue(ed.hasHit(1.0, Instrument.SD))
+        approx(0.5, ed.chart.events.first { it.instrument == Instrument.SD }.time)
+        assertFalse(ed.toggle(1.0, Instrument.SD))
+        assertFalse(ed.hasHit(1.0, Instrument.SD))
+        ed.undo()
+        assertTrue(ed.hasHit(1.0, Instrument.SD))
+        ed.redo()
+        assertFalse(ed.hasHit(1.0, Instrument.SD))
+    }
+
+    @Test fun reassignTomToSnare() {
+        val ed = ChartEditor(chart(2.0 to Instrument.SD))
+        ed.reassign(2.0, Instrument.SD, Instrument.TT)
+        assertEquals(listOf(Instrument.TT), ed.chart.events.map { it.instrument })
+        assertFailsWith<IllegalArgumentException> { ed.reassign(3.0, Instrument.SD, Instrument.TT) }
+    }
+
+    @Test fun clearRange() {
+        val ed = ChartEditor(chart(0.0 to Instrument.KD, 1.0 to Instrument.HH, 2.0 to Instrument.HH))
+        ed.clearRange(0.0, 1.5, Instrument.HH)
+        assertEquals(listOf(0.0 to Instrument.KD, 2.0 to Instrument.HH), ed.chart.events.map { it.beat to it.instrument })
+    }
+}
+
+class AlphaTexTest {
+    @Test fun rendersSimplestDurations() {
+        val c = chart(
+            0.0 to Instrument.KD, 0.0 to Instrument.HH, 0.5 to Instrument.HH, // eighths
+            1.0 to Instrument.SD, // quarter
+            2.0 to Instrument.HH, 2.25 to Instrument.HH, 2.75 to Instrument.KD, // sixteenths
+        )
+        val tex = AlphaTex.render(c)
+        assertTrue("\\instrument percussion" in tex)
+        assertTrue("\\articulation KD 36" in tex)
+        val bar = tex.lines().last { it.isNotBlank() }
+        assertEquals("(KD HH).8 HH.8 SD.4 HH.16 HH.16 r.16 KD.16 r.4", bar)
+    }
+
+    @Test fun emptyBarsAndBarLines() {
+        val tex = AlphaTex.render(chart(4.0 to Instrument.CY))
+        assertTrue(tex.trimEnd().endsWith("r.4 r.4 r.4 r.4 |\nCY.4 r.4 r.4 r.4"))
+    }
+}
