@@ -7,7 +7,7 @@
    - [ ] Omnizart transcriber (Docker, tony's PC)
    - [ ] Demucs separation on tony's GPU
 3. [x] Bench tool on MDB Drums (real recordings, CC BY-NC-SA, outside the repo)
-4. [ ] KMP shared core: chart model, tempo map, loop/speed math, chart editing
+4. [x] KMP shared core: chart model, tempo map, loop/speed math, chart editing
 5. [ ] Android app MVP: chart view (alphaTab in WebView), synced backing, speed without pitch change, A-B loop, edit notes
 6. [ ] iOS app (SwiftUI + core xcframework, built on Mac)
 7. [ ] App ↔ pipeline server (upload, job status, download)
