@@ -126,6 +126,7 @@ class AlphaTexTest {
         val tex = AlphaTex.render(c)
         assertTrue("\\instrument percussion" in tex)
         assertTrue("\\articulation KD 36" in tex)
+        assertTrue("\\clef neutral" in tex)
         val bar = tex.lines().last { it.isNotBlank() }
         assertEquals("(KD HH).8 HH.8 SD.4 HH.16 HH.16 r.16 KD.16 r.4", bar)
     }
@@ -133,5 +134,11 @@ class AlphaTexTest {
     @Test fun emptyBarsAndBarLines() {
         val tex = AlphaTex.render(chart(4.0 to Instrument.CY))
         assertTrue(tex.trimEnd().endsWith("r.4 r.4 r.4 r.4 |\nCY.4 r.4 r.4 r.4"))
+    }
+
+    @Test fun editGridWritesEveryStep() {
+        val bar = AlphaTex.render(chart(1.0 to Instrument.SD), editGrid = true).lines().last { it.isNotBlank() }
+        assertEquals(16, bar.split(" ").size)
+        assertEquals("SD.16", bar.split(" ")[4])
     }
 }

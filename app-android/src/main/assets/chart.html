@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; background: #fff; }
+  #at { width: 100%; }
+  #wrap { position: relative; }
+  #cursor { position: absolute; width: 3px; background: #e8590c; pointer-events: none; display: none; z-index: 10; }
+  .loopband { position: absolute; background: rgba(64, 128, 255, 0.15); pointer-events: none; z-index: 5; }
+</style>
+<script src="alphatab/alphaTab.min.js"></script>
+</head>
+<body>
+<div id="wrap"><div id="at"></div><div id="cursor"></div></div>
+<script>
+// Bridge contract (see ChartWebView.kt):
+//   app -> page: renderTex(tex), setTick(tick), setLoop(startBar, endBar|null)
+//   page -> app: DrumBridge.onBeatTapped(tick), DrumBridge.onRendered(barCount)
+const bridge = window.DrumBridge || { onBeatTapped: t => console.log('tap', t), onRendered: n => console.log('rendered', n) };
+const api = new alphaTab.AlphaTabApi(document.getElementById('at'), {
+  core: { fontDirectory: 'alphatab/', useWorkers: false, tex: true },
+  display: { layoutMode: alphaTab.LayoutMode.Page, scale: 0.9, staveProfile: alphaTab.StaveProfile.Score },
+  player: { enablePlayer: false, enableCursor: false, enableUserInteraction: false },
+});
+// alphaTab's own cursor needs its player; we drive audio natively, so draw our own.
+const cursor = document.getElementById('cursor');
+const root = document.getElementById('wrap'); // alphaTab owns #at's children
+let lastBarIndex = -1;
+function beatBoundsAt(tick) {
+  if (!api.score || !api.boundsLookup) return null;
+  const hit = api.tickCache && api.tickCache.findBeat(new Set([0]), tick);
+  if (!hit || !hit.beat) return null;
+  const bb = api.boundsLookup.findBeat(hit.beat);
+  if (!bb) return null;
+  // interpolate inside the beat so the cursor glides
+  const frac = hit.duration > 0 ? Math.min(1, Math.max(0, (tick - hit.start) / hit.duration)) : 0;
+  const next = hit.nextBeat && api.boundsLookup.findBeat(hit.nextBeat);
+  const sameLine = next && next.barBounds.masterBarBounds.lineAlignedBounds.y === bb.barBounds.masterBarBounds.lineAlignedBounds.y;
+  const x0 = bb.onNotesX;
+  const x1 = sameLine ? next.onNotesX : bb.barBounds.masterBarBounds.visualBounds.x + bb.barBounds.masterBarBounds.visualBounds.w;
+  return { x: x0 + (x1 - x0) * frac, line: bb.barBounds.masterBarBounds.visualBounds, bar: bb.barBounds.masterBarBounds.index };
+}
+api.beatMouseDown.on(beat => bridge.onBeatTapped(beat.absolutePlaybackStart));
+api.renderFinished.on(() => bridge.onRendered(api.score ? api.score.masterBars.length : 0));
+window.renderTex = tex => api.tex(tex);
+window.setTick = tick => {
+  const b = beatBoundsAt(tick);
+  if (!b) { cursor.style.display = 'none'; return; }
+  cursor.style.display = 'block';
+  cursor.style.left = b.x + 'px';
+  cursor.style.top = b.line.y + 'px';
+  cursor.style.height = b.line.h + 'px';
+  if (b.bar !== lastBarIndex) {  // keep the playing line in view
+    lastBarIndex = b.bar;
+    window.scrollTo({ top: Math.max(0, b.line.y - 80), behavior: 'smooth' });
+  }
+};
+// Loop highlight: one band per bar inside [startBar, endBar)
+window.setLoop = (startBar, endBar) => {
+  root.querySelectorAll('.loopband').forEach(e => e.remove());
+  if (endBar == null || !api.boundsLookup) return;
+  for (const sys of api.boundsLookup.staffSystems) for (const mb of sys.bars) {
+    if (mb.index >= startBar && mb.index < endBar) {
+      const d = document.createElement('div');
+      d.className = 'loopband';
+      const v = mb.visualBounds;
+      Object.assign(d.style, { left: v.x + 'px', top: v.y + 'px', width: v.w + 'px', height: v.h + 'px' });
+      root.appendChild(d);
+    }
+  }
+};
+</script>
+</body>
+</html>
