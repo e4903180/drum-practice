@@ -1,0 +1,34 @@
+# Generate the Xcode project with `xcodegen` (the .xcodeproj is not committed).
+# Build the shared core first: `./gradlew :core:assembleDrumCoreXCFramework`
+name: DrumPractice
+options:
+  bundleIdPrefix: drum.practice
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  DrumPractice:
+    type: application
+    platform: iOS
+    sources:
+      - DrumPractice
+      - path: ../web
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: ../core/build/XCFrameworks/release/DrumCore.xcframework
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: drum.practice.ios
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 打鼓練習
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 連線到你電腦上的處理伺服器
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: DrumPractice/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
