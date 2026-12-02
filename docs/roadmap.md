@@ -8,13 +8,13 @@
    - [ ] Demucs separation on tony's GPU
 3. [x] Bench tool on MDB Drums (real recordings, CC BY-NC-SA, outside the repo)
 4. [x] KMP shared core: chart model, tempo map, loop/speed math, chart editing
-5. [ ] Android app MVP: chart view (alphaTab in WebView), synced backing, speed without pitch change, A-B loop, edit notes
+5. [x] Android app MVP: chart view (alphaTab in WebView), synced backing, speed without pitch change, A-B loop, edit notes
 6. [ ] iOS app (SwiftUI + core xcframework, built on Mac)
 7. [ ] App ↔ pipeline server (upload, job status, download)
 8. [ ] First install on a real phone; signing key; GitHub Releases (ask before publishing)
 
 ## Feature 2: AI drum tutor
-1. [ ] Hit input layer: MIDI (USB e-drum) + mic onset detection, one interface
+1. [x] Hit input layer: MIDI (USB e-drum) + mic onset detection, one interface
 2. [ ] Hit comparison vs chart; latency calibration on a real device
 3. [ ] Video recording + synced playback
 4. [ ] AI feedback, chart difficulty levels, practice suggestions

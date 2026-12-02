@@ -18,6 +18,15 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import drum.core.AlphaTex
 import drum.core.ChartEditor
+import drum.core.Hit
+import drum.core.HitMatcher
+import drum.core.PracticeReport
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import drum.core.Instrument
 import drum.core.PracticeSession
 import kotlinx.coroutines.delay
@@ -47,6 +56,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
     var dirty by remember { mutableStateOf(false) }
     var chartView by remember { mutableStateOf<ChartView?>(null) }
 
+
     val player = remember(song.id) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(song.backingFile.toURI().toString()))
@@ -54,6 +64,46 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         }
     }
     DisposableEffect(song.id) { onDispose { player.release() } }
+
+    // Scoring (feature 2 groundwork): hits from an e-drum (MIDI) or the mic.
+    var input by remember { mutableStateOf<HitInput?>(null) }
+    val hits = remember { mutableStateListOf<Hit>() }
+    var report by remember { mutableStateOf<PracticeReport?>(null) }
+    val latencyMs = remember {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt("latency_ms", 0)
+    }
+    fun finishPass(fromBeat: Double, toBeat: Double) {
+        if (hits.isEmpty()) return
+        report = HitMatcher().evaluate(editor.chart, hits.toList(), speed.toDouble(), fromBeat, toBeat)
+        hits.clear()
+    }
+    fun startInput() {
+        val midi = MidiHitInput(context)
+        val inp: HitInput = if (midi.available()) midi else MicHitInput()
+        hits.clear(); report = null
+        inp.start { raw ->
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                // nanoTime of the hit -> song time, minus measured input latency
+                val ageSec = (System.nanoTime() - raw.nanos) / 1e9
+                val t = player.currentPosition / 1000.0 - (ageSec + latencyMs / 1000.0) * speed
+                hits += Hit(t, raw.instrument, raw.velocity, raw.source)
+            }
+        }
+        input = inp
+    }
+    fun stopInput() {
+        input?.stop(); input = null
+        val loop = session.loop
+        if (loop != null) finishPass(loop.startBeat, loop.endBeat)
+        else if (hits.isNotEmpty()) {
+            val first = session.beatAt(hits.minOf { it.songTime }) - 0.5
+            finishPass(first, session.beatAt(player.currentPosition / 1000.0))
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) startInput()
+    }
+    DisposableEffect(song.id) { onDispose { input?.stop() } }
 
     // Re-render the chart when it changes or the edit grid toggles.
     LaunchedEffect(chartView, chartVersion, mode == Mode.Edit) {
@@ -68,7 +118,11 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
     LaunchedEffect(playing, session) {
         while (playing) {
             val pos = player.currentPosition / 1000.0
-            session.seekIfNeeded(pos)?.let { player.seekTo((it * 1000).roundToInt().toLong()) }
+            session.seekIfNeeded(pos)?.let {
+                // end of a loop pass: score it before jumping back
+                session.loop?.let { l -> if (input != null) finishPass(l.startBeat, l.endBeat) }
+                player.seekTo((it * 1000).roundToInt().toLong())
+            }
             chartView?.setTick(session.alphaTabTickAt(pos))
             if (player.playbackState == Player.STATE_ENDED) playing = false
             delay(16)
@@ -134,6 +188,18 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     }
                     Text("點鼓譜上的位置來新增或刪除這個鼓件", style = MaterialTheme.typography.bodySmall)
                 }
+                report?.let { r ->
+                    val tendency = when {
+                        r.meanOffsetMs < -10 -> "偏快 ${(-r.meanOffsetMs).roundToInt()} ms"
+                        r.meanOffsetMs > 10 -> "偏慢 ${r.meanOffsetMs.roundToInt()} ms"
+                        else -> "時間點很準"
+                    }
+                    Text(
+                        "上一遍：命中 ${(r.accuracy * 100).roundToInt()}%（${r.hitCount}/${r.notes.size}），$tendency，" +
+                            "穩定度 ±${r.offsetStdMs.roundToInt()} ms，多打 ${r.extraHits.size} 下",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 if (mode == Mode.Loop) {
                     Text(if (loopFirstBeat == null) "點循環起點的小節" else "再點循環終點的小節",
                         style = MaterialTheme.typography.bodySmall)
@@ -159,6 +225,15 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                             session.clearLoop(); loopBars = null; chartView?.setLoopBars(null, null)
                         }, label = { Text("取消循環 ${loopBars!!.first + 1}–${loopBars!!.second} 小節") })
                     }
+                    FilterChip(selected = input != null, onClick = {
+                        when {
+                            input != null -> stopInput()
+                            MidiHitInput(context).available() -> startInput()
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                                PackageManager.PERMISSION_GRANTED -> startInput()
+                            else -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }, label = { Text(if (input != null) "評分中（${input!!.name}）" else "評分") })
                     FilterChip(selected = mode == Mode.Edit, onClick = {
                         if (mode == Mode.Edit && dirty) { store.saveChart(song, editor.chart); dirty = false }
                         mode = if (mode == Mode.Edit) Mode.Play else Mode.Edit
