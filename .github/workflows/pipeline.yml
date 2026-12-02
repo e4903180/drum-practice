@@ -1,0 +1,24 @@
+name: pipeline
+on:
+  push:
+    branches: [main]
+    paths: ["pipeline/**", "bench/**", ".github/workflows/pipeline.yml"]
+  pull_request:
+    paths: ["pipeline/**", "bench/**", ".github/workflows/pipeline.yml"]
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements*.txt
+      - run: sudo apt-get update && sudo apt-get install -y libsndfile1
+      - run: pip install -r pipeline/requirements-dev.txt
+      - run: cd pipeline && python -m pytest -q
