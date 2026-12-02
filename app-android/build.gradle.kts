@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application") version "8.7.3"
     kotlin("android") version "2.1.21"
@@ -23,7 +25,7 @@ android {
     // Release signing comes from keystore.properties (git-ignored, on tony's PC).
     val ks = rootProject.file("keystore.properties")
     if (ks.exists()) {
-        val p = java.util.Properties().apply { ks.inputStream().use { load(it) } }
+        val p = Properties().apply { ks.inputStream().use { load(it) } }
         signingConfigs.create("release") {
             storeFile = file(p.getProperty("storeFile"))
             storePassword = p.getProperty("storePassword")
