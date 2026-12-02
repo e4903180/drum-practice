@@ -1,0 +1,35 @@
+# never commit audio, models, keys
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.th
+*.onnx
+*.ckpt
+*.jks
+*.keystore
+*.p12
+local.properties
+keystore.properties
+.env
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+jobs/
+# bench runs (reports are copied to docs/bench)
+bench/runs/
+# gradle / kotlin / xcode
+.gradle/
+build/
+.kotlin/
+.idea/
+*.iml
+captures/
+app-ios/*.xcodeproj
+app-ios/build/
+DerivedData/
+.DS_Store
