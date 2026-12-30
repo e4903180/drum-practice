@@ -28,6 +28,7 @@ import numpy as np
 from .events import DrumEvent, GM_NOTE, sort_events
 
 SCHEMA_VERSION = 1
+FALLBACK_BPM = 120.0  # grid for songs where no beat is found
 
 
 def estimate_beats(audio: Path, sr: int = 22050) -> np.ndarray:
@@ -71,7 +72,11 @@ def extend_beats_to_zero(beats: np.ndarray) -> np.ndarray:
 def build_chart(events: list[DrumEvent], beats: np.ndarray, title: str = "",
                 subdivision: int = 4, time_signature=(4, 4)) -> dict:
     events = sort_events(events)
-    beats = extend_beats_to_zero(np.asarray(beats, dtype=float))
+    beats = np.asarray(beats, dtype=float)
+    if len(beats) < 2:  # silent or very short song; the app needs at least two beats
+        start = beats[0] if len(beats) else 0.0
+        beats = start + np.arange(2) * 60.0 / FALLBACK_BPM
+    beats = extend_beats_to_zero(beats)
     pos = time_to_beat([e.time for e in events], beats) if events else np.array([])
     q = np.round(pos * subdivision) / subdivision
     seen = set()
@@ -97,7 +102,9 @@ def build_chart(events: list[DrumEvent], beats: np.ndarray, title: str = "",
 
 
 def write_chart_json(chart: dict, path: Path) -> None:
-    Path(path).write_text(json.dumps(chart, ensure_ascii=False, indent=1))
+    # Explicit UTF-8: the default on Windows is the local code page, which the
+    # app can't read and which can't hold every title.
+    Path(path).write_text(json.dumps(chart, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def write_midi(events: list[DrumEvent], path: Path, bpm: float = 120.0,

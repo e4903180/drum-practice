@@ -76,12 +76,12 @@ def _run_job(job: str):
     d = JOBS_DIR / job
     try:
         with _lock:
-            attempts = json.loads(_status_path(job).read_text()).get("attempts", 0) + 1
-        _set_status(job, status="running", attempts=attempts)
+            status = json.loads(_status_path(job).read_text())
+        _set_status(job, status="running", attempts=status.get("attempts", 0) + 1)
         song = next(d.glob("input.*"), None)
         if song is None:
             raise FileNotFoundError("the uploaded song is missing")
-        out = process_song(song, d / "out")
+        out = process_song(song, d / "out", title=status.get("title"))
         _set_status(job, status="done", outputs=out)
     except Exception as e:  # report failures to the app instead of hanging
         log.exception("job %s failed", job)
