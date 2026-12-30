@@ -15,7 +15,8 @@ DEFAULTS = {"separator": "demucs", "transcriber": "baseline", "subdivision": 4}
 
 def process_song(song: Path, out_dir: Path, separator: str = DEFAULTS["separator"],
                  transcriber: str = DEFAULTS["transcriber"],
-                 subdivision: int = DEFAULTS["subdivision"]) -> dict:
+                 subdivision: int = DEFAULTS["subdivision"],
+                 title: str | None = None) -> dict:
     song, out_dir = Path(song), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     sep = SEPARATORS[separator]()
@@ -23,7 +24,7 @@ def process_song(song: Path, out_dir: Path, separator: str = DEFAULTS["separator
     stems = sep.separate(song, out_dir)
     events = tr.transcribe(stems.drums)
     beats = estimate_beats(song)  # beats from the full mix are steadier
-    chart = build_chart(events, beats, title=song.stem, subdivision=subdivision)
+    chart = build_chart(events, beats, title=song.stem if title is None else title, subdivision=subdivision)
     chart["config"] = {**sep.config(), **tr.config()}
     write_chart_json(chart, out_dir / "chart.json")
     write_midi(events, out_dir / "drums.mid", bpm=chart["tempoBpm"] or 120.0)

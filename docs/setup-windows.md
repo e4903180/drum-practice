@@ -1,6 +1,6 @@
 # Running the pipeline on the Windows GPU PC
 
-1. Install Python 3.11 and Git. Install the NVIDIA driver.
+1. Install Python 3.11, Git and FFmpeg (`winget install Gyan.FFmpeg`; audio-separator does not start without it). Install the NVIDIA driver.
 2. In the repo:
    ```
    py -3.11 -m venv .venv
