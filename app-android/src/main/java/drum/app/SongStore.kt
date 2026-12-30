@@ -28,6 +28,8 @@ class SongStore(context: Context) {
         .map { Song(it.name, File(it, "title.txt").takeIf { f -> f.exists() }?.readText() ?: it.name, it) }
         .sortedBy { it.title.lowercase() }
 
+    fun find(id: String): Song? = list().find { it.id == id }
+
     fun create(id: String, title: String): Song {
         val dir = File(root, id).apply { mkdirs() }
         File(dir, "title.txt").writeText(title)

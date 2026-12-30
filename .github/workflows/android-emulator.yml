@@ -10,7 +10,7 @@ on:
       - "core/src/commonMain/kotlin/drum/core/Take*.kt"
       - ".github/workflows/android-emulator.yml"
 concurrency:
-  group: android-emulator-${{ github.ref }}
+  group: practice-video-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   practice-video:

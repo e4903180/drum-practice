@@ -69,6 +69,24 @@ class PracticeTest {
         assertNull(s.seekIfNeeded(10.0))
     }
 
+    @Test fun loopOverTheSongEndContinues() {
+        val s = PracticeSession(chart()) // the last bar ends at 8 s, the audio already at 7.6 s
+        assertNull(s.seekAtSongEnd(7.6)) // no loop: stop
+        s.setLoop(12.0, 13.0)
+        assertNull(s.seekIfNeeded(7.6))
+        approx(6.0, s.seekAtSongEnd(7.6)!!)
+        assertNull(s.seekAtSongEnd(5.0)) // the audio ends before the loop: don't seek forever
+    }
+
+    @Test fun neverSeeksBeforeTheAudio() {
+        // the pipeline extends the grid to before 0 s
+        val s = PracticeSession(Chart(tempoBpm = 120.0, beats = listOf(-0.3, 0.2, 0.7, 1.2, 1.7), events = emptyList()))
+        s.setLoop(0.0, 1.0)
+        assertEquals(0.0, s.startTime())
+        assertEquals(0.0, s.seekIfNeeded(1.7))
+        assertNull(s.seekIfNeeded(0.0))
+    }
+
     @Test fun unsnappedLoop() {
         val s = PracticeSession(chart())
         assertEquals(LoopRegion(1.5, 2.5), s.setLoop(1.5, 2.5, snapToBars = false))

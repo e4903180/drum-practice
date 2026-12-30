@@ -190,16 +190,23 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         while (playing) {
             val pos = player.currentPosition / 1000.0
             if (player.isPlaying) capture.onPosition(pos, speed.toDouble(), session.loopTimes())
-            session.seekIfNeeded(pos)?.let {
+            val ended = player.playbackState == Player.STATE_ENDED
+            val seekTo = if (ended) session.seekAtSongEnd(pos) else session.seekIfNeeded(pos)
+            seekTo?.let {
                 val end = session.loopTimes()?.second
-                if (input != null && end != null && pos >= end) {
-                    tracker.wrap(editor.chart, it, end, session.speed)?.let(::finishPass)
+                if (input != null && end != null && (ended || pos >= end)) {
+                    // at the song end, the pass is only as long as the audio
+                    tracker.wrap(editor.chart, it, minOf(pos, end), session.speed)?.let(::finishPass)
                 } else cutPass(nextSec = it)
                 player.seekTo((it * 1000).roundToInt().toLong())
             }
             if (input != null) tracker.poll(editor.chart, position(), session.speed)?.let(::finishPass)
             chartView?.setTick(session.alphaTabTickAt(pos))
-            if (player.playbackState == Player.STATE_ENDED) { playing = false; cutPass() }
+            if (ended && seekTo == null) {
+                playing = false
+                player.pause() // or the next seek would start playing by itself
+                cutPass()
+            }
             delay(16)
         }
     }
