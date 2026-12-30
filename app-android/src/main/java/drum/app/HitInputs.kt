@@ -22,6 +22,7 @@ data class RawHit(val nanos: Long, val instrument: Instrument?, val velocity: In
 
 interface HitInput {
     val name: String
+    val source: HitSource
     fun start(onHit: (RawHit) -> Unit)
     fun stop()
 }
@@ -32,6 +33,7 @@ class MidiHitInput(context: Context) : HitInput {
     private var device: MidiDevice? = null
     private var port: MidiOutputPort? = null
     override val name = "電子鼓（MIDI）"
+    override val source = HitSource.MIDI
 
     fun available(): Boolean = devices().isNotEmpty()
 
@@ -79,6 +81,7 @@ class MidiHitInput(context: Context) : HitInput {
 /** Acoustic kit through the phone mic, with the shared OnsetDetector. Use headphones for the backing. */
 class MicHitInput : HitInput {
     override val name = "麥克風（原聲鼓）"
+    override val source = HitSource.MIC
     @Volatile private var running = false
     private var thread: Thread? = null
 

@@ -11,4 +11,7 @@
 - Feature 2 groundwork: hit input layer + scoring in core, MIDI and mic inputs on Android, "評分" mode per loop pass. Mic onset F 0.929 on MDB drum stems.
 
 ## 2026-12-30
+- Tutor (ADR-0008): practice history per song, weak spots, five difficulty levels and a next step, all rules in core. Android "家教" sheet with an apply button; levels in the library.
+- Scoring fix: hits around a loop wrap now count for the right pass, and starting or stopping mid-loop no longer reports the unplayed bars as missed.
+- Optional `POST /feedback`: Claude words the report. Tested against a fake API only, no key yet.
 - Manual chart correction (ADR-0007): select/brush tools, move and change drum, autosave, kept original, drum stem playback while editing. Fixed: edits were lost on the system back gesture. Tap and highlight checked in headless Chromium on all 320 steps of a 20-bar chart; not yet on a phone.
