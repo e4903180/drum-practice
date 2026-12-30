@@ -17,6 +17,9 @@ data class Song(val id: String, val title: String, val dir: File) {
         if (originalChartFile.exists()) Chart.fromJson(originalChartFile.readText()) else loadChart()
 }
 
+/** A job on [server] whose result is not on the phone yet. */
+data class PendingJob(val id: String, val server: String)
+
 class SongStore(context: Context) {
     private val root = File(context.filesDir, "songs").apply { mkdirs() }
 
@@ -42,6 +45,18 @@ class SongStore(context: Context) {
         tmp.writeText(chart.toJson())
         if (!tmp.renameTo(song.chartFile)) throw IOException("cannot replace chart.json")
     }
+
+    /** Songs whose import has not finished: they have a folder but no chart. */
+    fun unfinished(): List<Song> = root.listFiles().orEmpty()
+        .filter { it.isDirectory && !File(it, "chart.json").exists() }
+        .map { Song(it.name, File(it, "title.txt").takeIf { f -> f.exists() }?.readText() ?: it.name, it) }
+
+    fun saveJob(song: Song, job: PendingJob) = File(song.dir, "job.txt").writeText("${job.id}\n${job.server}")
+
+    fun pendingJob(song: Song): PendingJob? = File(song.dir, "job.txt").takeIf { it.exists() }
+        ?.readLines()?.takeIf { it.size == 2 }?.let { (id, server) -> PendingJob(id, server) }
+
+    fun clearJob(song: Song) { File(song.dir, "job.txt").delete() }
 
     fun delete(song: Song) {
         song.dir.deleteRecursively()
