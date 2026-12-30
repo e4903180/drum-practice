@@ -31,6 +31,10 @@ class ChartView internal constructor(private val web: WebView) {
 
     fun render(alphaTex: String) = js("renderTex(${JSONObject.quote(alphaTex)})")
     fun setTick(tick: Int) = js("setTick($tick)")
+    /** Early/late/miss marks of one replay pass, from TakeReview.chartMarksJson(). */
+    fun setMarks(json: String) = js("setMarks($json)")
+    /** Highlight one grid step while editing, or nothing. */
+    fun setSelection(tick: Int?) = js("setSelection($tick)")
     fun setLoopBars(startBar: Int?, endBar: Int?) =
         js(if (startBar == null || endBar == null) "setLoop(0, null)" else "setLoop($startBar, $endBar)")
 }

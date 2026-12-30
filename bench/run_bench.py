@@ -94,8 +94,24 @@ def pooled(rows: list[dict], c: str) -> tuple[float, int, int, int]:
     return (2 * found / (n_ref + n_est) if n_ref + n_est else 0.0), n_ref, found, n_est - found
 
 
+def load_rows(run_dir: Path) -> list[dict]:
+    """Finished tracks. A last line cut off by a killed run is skipped, so that track runs again."""
+    path = run_dir / "results.jsonl"
+    if not path.exists():
+        return []
+    lines = [l for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    rows = []
+    for i, line in enumerate(lines):
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            if i != len(lines) - 1:
+                raise
+    return rows
+
+
 def write_report(run_dir: Path, config: dict) -> str:
-    rows = [json.loads(l) for l in (run_dir / "results.jsonl").read_text().splitlines() if l]
+    rows = load_rows(run_dir)
     same = all(config.get(k) == v for k, v in DEFAULTS.items() if k in config)
     lines = [f"Config: {json.dumps(config, sort_keys=True)} "
              f"({'matches' if same else 'differs from'} app defaults {json.dumps(DEFAULTS, sort_keys=True)})",
@@ -122,7 +138,7 @@ def write_report(run_dir: Path, config: dict) -> str:
 
 
 def summary(run_dir: Path) -> dict:
-    rows = [json.loads(l) for l in (run_dir / "results.jsonl").read_text().splitlines() if l]
+    rows = load_rows(run_dir)
     return {c: float(np.mean([r["scores"][c]["f"] for r in rows
                               if c in r["scores"] and r["scores"][c]["n_ref"]]))
             for c in MAIN}
@@ -130,6 +146,10 @@ def summary(run_dir: Path) -> dict:
 
 def compare(before: Path, after: Path) -> int:
     """Exit 1 if `after` is worse than `before` on any main class (> 1 point)."""
+    tb, ta = ({r["track"] for r in load_rows(d)} for d in (before, after))
+    if not tb or tb != ta:
+        sys.exit(f"can't compare: {len(tb)} vs {len(ta)} tracks, and both runs need the same ones "
+                 f"(only in one: {sorted(tb ^ ta)[:5]})")
     b, a = summary(before), summary(after)
     worse = False
     for c in MAIN:
@@ -165,12 +185,15 @@ def main(argv=None):
     (run_dir / "raw").mkdir(parents=True, exist_ok=True)
     sep, tr = SEPARATORS[a.separator](), TRANSCRIBERS[a.transcriber]()
     config = {**sep.config(), **tr.config(), "input": a.input, "window": WINDOW}
-    (run_dir / "config.json").write_text(json.dumps(config, indent=1))
-
-    results = run_dir / "results.jsonl"
-    done = set()
-    if results.exists():
-        done = {json.loads(l)["track"] for l in results.read_text().splitlines() if l}
+    config = json.loads(json.dumps(config))  # as it reads back from disk (tuples become lists)
+    results, config_path = run_dir / "results.jsonl", run_dir / "config.json"
+    rows = load_rows(run_dir)
+    if rows and config_path.exists() and json.loads(config_path.read_text()) != config:
+        sys.exit(f"run {a.name!r} already has results with another config: use a new --name")
+    config_path.write_text(json.dumps(config, indent=1))
+    if results.exists():  # drop a half-written last line before appending
+        results.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    done = {r["track"] for r in rows}
 
     suffix = "_Drum.wav" if a.input == "drum_only" else "_MIX.wav"
     tracks = sorted((root / "audio" / a.input).glob(f"*{suffix}"))

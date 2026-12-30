@@ -26,3 +26,6 @@ Warm-up (no detections until 20 frames of history) removes a false onset at the 
 
 ## Consequences
 The mic hears the backing track unless the user wears headphones, which the app should tell them. Latency must be calibrated per device (calibration UI still to build).
+
+## Update 2026-12-30: mic time follows the audio clock
+Mic hits were timed from one clock reading at the start of a session. The audio chip and the system clock drift apart (50 ppm is 60 ms after 20 minutes), and one slow first read shifted the whole session. `SampleClock` in core now uses the capture timestamps of `AudioRecord`, or the earliest read of the last 5 seconds on devices without them. Hits may land slightly earlier than before, so a latency value set by hand should be checked again on the real phone.

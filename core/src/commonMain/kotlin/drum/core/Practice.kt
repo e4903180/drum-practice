@@ -49,8 +49,8 @@ class PracticeSession(val chart: Chart) {
     fun loopTimes(): Pair<Double, Double>? =
         loop?.let { chart.tempoMap.timeAt(it.startBeat) to chart.tempoMap.timeAt(it.endBeat) }
 
-    /** Where playback should start: the loop start, or the song start. */
-    fun startTime(): Double = loopTimes()?.first ?: 0.0
+    /** Where playback should start: the loop start, or the song start. Never before the audio starts. */
+    fun startTime(): Double = maxOf(0.0, loopTimes()?.first ?: 0.0)
 
     /**
      * Call on every player position update. Returns a time to seek to when the
@@ -58,8 +58,16 @@ class PracticeSession(val chart: Chart) {
      */
     fun seekIfNeeded(positionSec: Double): Double? {
         val (start, end) = loopTimes() ?: return null
-        return if (positionSec >= end || positionSec < start - EARLY_TOLERANCE_SEC) start else null
+        return if (positionSec >= end || positionSec < start - EARLY_TOLERANCE_SEC) startTime() else null
     }
+
+    /**
+     * Call when the player reached the end of the audio at [positionSec]. A loop
+     * over the last bar usually ends after the audio does, so [seekIfNeeded]
+     * never sees its end. Returns the time to continue from, or null to stop.
+     */
+    fun seekAtSongEnd(positionSec: Double): Double? =
+        startTime().takeIf { loop != null && it < positionSec }
 
     /** Beat under the playhead, for moving the chart cursor. */
     fun beatAt(positionSec: Double): Double = chart.tempoMap.beatAt(positionSec)

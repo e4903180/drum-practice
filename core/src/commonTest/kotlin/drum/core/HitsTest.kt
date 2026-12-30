@@ -54,6 +54,33 @@ class HitMatcherTest {
         assertEquals(mapOf(Instrument.SD to 1.0), r.byInstrument())
     }
 
+    // 150 bpm sixteenths are 100 ms apart, so the next note is inside the window.
+    private fun fastHats() = Chart(
+        tempoBpm = 150.0, beats = (0..16).map { it * 0.4 },
+        events = (0 until 8).map { ChartEvent(it * 0.1, it * 0.25, Instrument.HH) },
+    )
+    private fun hat(t: Double) = Hit(t, Instrument.HH, source = HitSource.MIDI)
+
+    @Test fun oneMissedNoteDoesNotShiftTheRest() {
+        // first note missed, the rest played exactly on time
+        val r = m.evaluate(fastHats(), (1 until 8).map { hat(it * 0.1 - 0.001) })
+        assertEquals(listOf(Judgement.MISS) + List(7) { Judgement.PERFECT }, r.notes.map { it.judgement })
+        assertEquals(-1.0, r.meanOffsetMs, 1e-6)
+        assertTrue(r.extraHits.isEmpty())
+    }
+
+    @Test fun constantlyLateFastNotesAllCount() {
+        // 60 ms late is nearer to the next note, but every note was played
+        val r = m.evaluate(fastHats(), (0 until 8).map { hat(it * 0.1 + 0.06) })
+        assertEquals(8, r.hitCount)
+        assertEquals(60.0, r.meanOffsetMs, 1e-6)
+    }
+
+    @Test fun micOnsetIsNotSharedBetweenNeighbouringNotes() {
+        val r = m.evaluate(fastHats(), listOf(Hit(0.05, null, source = HitSource.MIC)))
+        assertEquals(1, r.hitCount)
+    }
+
     @Test fun midiMap() {
         assertEquals(Instrument.HH, MidiDrumMap.instrumentFor(26))
         assertEquals(Instrument.TT, MidiDrumMap.instrumentFor(58))
