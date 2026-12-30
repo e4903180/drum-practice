@@ -21,7 +21,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import drum.core.DifficultyGrader
+import drum.core.TutorText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -101,7 +105,13 @@ fun LibraryScreen(store: SongStore, onOpen: (Song) -> Unit) {
             }
             LazyColumn {
                 items(songs, key = { it.id }) { s ->
-                    ListItem(headlineContent = { Text(s.title) }, modifier = Modifier.clickable { onOpen(s) })
+                    // Reading the chart takes a moment, so the level appears after the title.
+                    val level by produceState<String?>(null, s.id) {
+                        value = withContext(Dispatchers.Default) {
+                            runCatching { DifficultyGrader.grade(s.loadChart())?.let { TutorText.level(it.level) } }.getOrNull()
+                        }
+                    }
+                    ListItem(headlineContent = { Text(s.title) }, supportingContent = level?.let { l -> { Text(l) } }, modifier = Modifier.clickable { onOpen(s) })
                     HorizontalDivider()
                 }
             }

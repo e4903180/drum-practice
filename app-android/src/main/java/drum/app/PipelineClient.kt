@@ -1,9 +1,11 @@
 package drum.app
 
+import drum.core.TutorReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,6 +13,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import okio.source
 import java.io.File
@@ -66,6 +69,23 @@ class PipelineClient(private val baseUrl: String, private val token: String?) {
         download("/jobs/$id/chart", song.chartFile)
         download("/jobs/$id/backing", song.backingFile)
         download("/jobs/$id/drums", song.drumsFile)
+    }
+
+    /** Written review of the tutor report. Throws with a message for the user when there is none. */
+    suspend fun feedback(report: TutorReport): String = withContext(Dispatchers.IO) {
+        val body = report.toJson().toRequestBody("application/json".toMediaType())
+        http.newCall(req("/feedback").post(body).build()).execute().use { r ->
+            when (r.code) {
+                200 -> Unit
+                401 -> error("伺服器 Token 不對")
+                404, 503 -> error("伺服器還沒設定 AI 講評，上面的分析不受影響")
+                429 -> error("今天的 AI 講評次數用完了")
+                else -> error("AI 講評失敗：HTTP ${r.code}")
+            }
+            val o = Json.parseToJsonElement(r.body!!.string()).jsonObject
+            val tips = o["tips"]!!.jsonArray.map { "• " + it.jsonPrimitive.content }
+            (listOf(o["summary"]!!.jsonPrimitive.content) + tips + o["encouragement"]!!.jsonPrimitive.content).joinToString("\n")
+        }
     }
 
     private fun download(path: String, to: File) {

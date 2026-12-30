@@ -8,6 +8,7 @@ GET  /jobs/{id}/chart        -> chart JSON
 GET  /jobs/{id}/backing      -> drumless WAV
 GET  /jobs/{id}/drums        -> drum stem WAV
 GET  /jobs/{id}/midi         -> drums MIDI
+POST /feedback (tutor report) -> written practice review (optional, see feedback.py)
 
 Jobs run one at a time in a worker thread (one GPU). Set DRUM_TOKEN to
 require `Authorization: Bearer <token>` on every request.
@@ -25,6 +26,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
+from . import feedback
 from .process import process_song
 
 JOBS_DIR = Path(os.environ.get("DRUM_JOBS", "jobs")).resolve()
@@ -121,3 +123,15 @@ def get_output(job: str, kind: str):
     if s.get("status") != "done" or not s["outputs"].get(key):
         raise HTTPException(409, "not ready")
     return FileResponse(s["outputs"][key])
+
+
+@app.post("/feedback", dependencies=[Depends(_auth)])
+def create_feedback(report: feedback.TutorReport) -> feedback.Feedback:
+    try:
+        return feedback.write_feedback(report)
+    except feedback.FeedbackUnavailable as e:
+        raise HTTPException(503, str(e))
+    except feedback.LimitReached as e:
+        raise HTTPException(429, str(e))
+    except feedback.FeedbackFailed as e:
+        raise HTTPException(502, str(e))

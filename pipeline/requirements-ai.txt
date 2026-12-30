@@ -1,0 +1,3 @@
+# Optional written practice feedback (drumpipe/feedback.py). Needs Python 3.10+.
+-r requirements.txt
+anthropic>=2.25,<3
