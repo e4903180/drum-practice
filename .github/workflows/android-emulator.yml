@@ -59,11 +59,6 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 60 adb pull /sdcard/Android/data/drum.practice/files/shots shots || true
           timeout 30 adb logcat -d > logcat.txt || true
-      - name: TEMP print screenshots and sync lag
-        if: always()
-        run: |
-          grep ReplaySync logcat.txt | cut -c1-120 || true
-          for f in shots/*.png; do echo "SHOT $(basename $f)"; base64 -w 4000 "$f"; echo ENDSHOT; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
