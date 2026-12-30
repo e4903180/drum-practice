@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import drum.core.Chart
@@ -73,6 +74,8 @@ class PracticeVideoTest {
     }
 
     @Test fun recordAndReplay() {
+        // The cursor moves all the time, so the screen never gets idle.
+        Configurator.getInstance().waitForIdleTimeout = 500
         val song = makeSong()
         val store = TakeStore(context, song)
         store.list().forEach { store.delete(it.first) }
