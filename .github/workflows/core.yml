@@ -2,9 +2,11 @@ name: core
 on:
   push:
     branches: [main]
-    paths: ["core/**", "*.gradle.kts", "gradle.properties", ".github/workflows/core.yml"]
+    paths: ["core/**", "*.gradle.kts", "gradle.properties", "gradlew", "gradle/**", ".github/workflows/core.yml"]
   pull_request:
-    paths: ["core/**", "*.gradle.kts", "gradle.properties", ".github/workflows/core.yml"]
+    paths: ["core/**", "*.gradle.kts", "gradle.properties", "gradlew", "gradle/**", ".github/workflows/core.yml"]
+permissions:
+  contents: read
 concurrency:
   group: core-${{ github.ref }}
   cancel-in-progress: true
