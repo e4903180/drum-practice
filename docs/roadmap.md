@@ -17,5 +17,8 @@
 1. [x] Hit input layer: MIDI (USB e-drum) + mic onset detection, one interface
 2. [ ] Hit comparison vs chart; latency calibration on a real device
 3. [ ] Video recording + synced playback
+   - [x] Android + shared core, tested on an emulator (ADR-0007)
+   - [ ] Check on a real phone: video/sound offset, mic level, headphones
+   - [ ] iOS
 4. [ ] AI feedback, chart difficulty levels, practice suggestions
 5. [ ] Online lessons (last)

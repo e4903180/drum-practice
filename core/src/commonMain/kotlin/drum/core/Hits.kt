@@ -67,9 +67,9 @@ data class PracticeReport(
  * at that time, and one mic onset covers every note of a chord.
  */
 class HitMatcher(
-    private val perfectMs: Double = 25.0,
+    private val perfectMs: Double = DEFAULT_PERFECT_MS,
     private val goodMs: Double = 50.0,
-    private val okMs: Double = 100.0,
+    private val okMs: Double = DEFAULT_OK_MS,
 ) {
     fun evaluate(
         chart: Chart,
@@ -121,6 +121,11 @@ class HitMatcher(
         }
         val extra = sortedHits.filterIndexed { j, _ -> !used[j] }
         return PracticeReport(results, extra)
+    }
+
+    companion object {
+        const val DEFAULT_PERFECT_MS = 25.0
+        const val DEFAULT_OK_MS = 100.0
     }
 }
 

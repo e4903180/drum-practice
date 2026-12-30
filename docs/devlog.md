@@ -9,3 +9,7 @@
 - PRs #1-#3 merged (pipeline, core, Android). CI builds the debug APK.
 - iOS app on branch `ios-app` (draft PR #4), waiting for the Mac build.
 - Feature 2 groundwork: hit input layer + scoring in core, MIDI and mic inputs on Android, "評分" mode per loop pass. Mic onset F 0.929 on MDB drum stems.
+
+## 2026-12-30
+- Practice video and synced replay (Android): records camera, mic sound, hits and song position on one clock. The replay shows the video, the chart with 早/晚/✕/多 marks and a scrolling hit lane, per loop pass. Judging and timing live in core (`Take`, `TakeReview`, `FollowSync`), so iOS can reuse them.
+- New emulator workflow records and replays a take with the virtual camera and uploads screenshots. It can't check real camera, mic or headphone delay.
