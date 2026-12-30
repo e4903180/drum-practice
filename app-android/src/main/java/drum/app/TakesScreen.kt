@@ -217,6 +217,7 @@ fun ReplayScreen(files: TakeFiles, take: Take, onBack: () -> Unit) {
                     backing.play()
                     holdUntil = now + 300_000_000L
                 } else if (backing.isPlaying && now >= holdUntil) {
+                    android.util.Log.d("ReplaySync", "lag ms " + ((target - backing.currentPosition / 1000.0) / nominal * 1000).roundToInt() + " at " + (takeSec * 1000).roundToInt())
                     when (val a = FollowSync.correct(target, backing.currentPosition / 1000.0, nominal)) {
                         is FollowSync.Seek -> {
                             backing.seekTo((a.toSec * 1000).toLong())
