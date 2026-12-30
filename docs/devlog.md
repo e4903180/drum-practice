@@ -9,3 +9,6 @@
 - PRs #1-#3 merged (pipeline, core, Android). CI builds the debug APK.
 - iOS app on branch `ios-app` (draft PR #4), waiting for the Mac build.
 - Feature 2 groundwork: hit input layer + scoring in core, MIDI and mic inputs on Android, "評分" mode per loop pass. Mic onset F 0.929 on MDB drum stems.
+
+## 2026-12-30
+- Manual chart correction (ADR-0007): select/brush tools, move and change drum, autosave, kept original, drum stem playback while editing. Fixed: edits were lost on the system back gesture. Tap and highlight checked in headless Chromium on all 320 steps of a 20-bar chart; not yet on a phone.

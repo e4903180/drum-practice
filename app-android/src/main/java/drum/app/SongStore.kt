@@ -3,13 +3,18 @@ package drum.app
 import android.content.Context
 import drum.core.Chart
 import java.io.File
+import java.io.IOException
 
-/** A processed song on the phone: filesDir/songs/<id>/{chart.json, backing.wav, drums.wav, title.txt}. */
+/** A processed song on the phone: filesDir/songs/<id>/{chart.json, chart.original.json (once edited), backing.wav, drums.wav, title.txt}. */
 data class Song(val id: String, val title: String, val dir: File) {
     val chartFile get() = File(dir, "chart.json")
     val backingFile get() = File(dir, "backing.wav")
     val drumsFile get() = File(dir, "drums.wav")
+    /** The automatic transcription, kept from the first manual edit on. */
+    val originalChartFile get() = File(dir, "chart.original.json")
     fun loadChart(): Chart = Chart.fromJson(chartFile.readText())
+    fun loadOriginalChart(): Chart =
+        if (originalChartFile.exists()) Chart.fromJson(originalChartFile.readText()) else loadChart()
 }
 
 class SongStore(context: Context) {
@@ -26,10 +31,16 @@ class SongStore(context: Context) {
         return Song(id, title, dir)
     }
 
+    /** @throws IOException if the chart could not be written (the old one is then still there). */
     fun saveChart(song: Song, chart: Chart) {
+        if (!song.originalChartFile.exists()) {
+            val copy = File(song.dir, "chart.original.json.tmp")
+            song.chartFile.copyTo(copy, overwrite = true)
+            if (!copy.renameTo(song.originalChartFile)) throw IOException("cannot keep the original chart")
+        }
         val tmp = File(song.dir, "chart.json.tmp")
         tmp.writeText(chart.toJson())
-        tmp.renameTo(song.chartFile)
+        if (!tmp.renameTo(song.chartFile)) throw IOException("cannot replace chart.json")
     }
 
     fun delete(song: Song) {
