@@ -21,8 +21,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import drum.core.AlphaTex
 import drum.core.ChartEditor
 import drum.core.Hit
-import drum.core.HitMatcher
+import drum.core.PassRecord
+import drum.core.PassTracker
+import drum.core.PracticeLog
 import drum.core.PracticeReport
+import drum.core.ScoredPass
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -32,7 +35,9 @@ import androidx.core.content.ContextCompat
 import drum.core.Instrument
 import drum.core.PracticeSession
 import drum.core.StepSelection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlin.math.roundToInt
 
@@ -103,44 +108,68 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
 
     // Scoring (feature 2 groundwork): hits from an e-drum (MIDI) or the mic.
     var input by remember { mutableStateOf<HitInput?>(null) }
-    val hits = remember { mutableStateListOf<Hit>() }
     var report by remember { mutableStateOf<PracticeReport?>(null) }
     val latencyMs = remember {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt("latency_ms", 0)
     }
-    fun finishPass(fromBeat: Double, toBeat: Double) {
-        if (hits.isEmpty()) return
-        report = HitMatcher().evaluate(editor.chart, hits.toList(), speed.toDouble(), fromBeat, toBeat)
-        hits.clear()
+    val tracker = remember(song.id) { PassTracker(latencyMs.toDouble()) }
+    val practiceHistory = remember(song.id) { PracticeHistory(song) }
+    var history by remember(song.id) { mutableStateOf(emptyList<PassRecord>()) }
+    var historyError by remember { mutableStateOf<String?>(null) }
+    var showTutor by remember { mutableStateOf(false) }
+    LaunchedEffect(song.id) {
+        val old = withContext(Dispatchers.IO) { practiceHistory.load() }
+        history = old + history // passes finished while loading stay last
+    }
+    fun finishPass(pass: ScoredPass) {
+        report = pass.report
+        val source = input?.source ?: return
+        if (!PracticeLog.worthLogging(pass)) return
+        val record = PassRecord.of(pass, editor.chart, source, System.currentTimeMillis(), latencyMs.toDouble())
+        history = history + record
+        try {
+            practiceHistory.append(record)
+        } catch (e: IOException) {
+            historyError = "練習紀錄沒有存成功：${e.message}"
+        }
+    }
+    fun position() = player.currentPosition / 1000.0
+    /** Scores what was played so far and starts a new pass at [nextSec]. Uses the speed it was played at. */
+    fun cutPass(nextSec: Double = position()) {
+        if (input == null) return
+        tracker.cut(editor.chart, position(), session.speed).forEach(::finishPass)
+        tracker.start(nextSec)
+    }
+    fun seekTo(sec: Double) {
+        val target = sec.coerceAtLeast(0.0)
+        cutPass(nextSec = target)
+        player.seekTo((target * 1000).toLong())
     }
     fun startInput() {
         val midi = MidiHitInput(context)
         val inp: HitInput = if (midi.available()) midi else MicHitInput(capture::onAudio)
-        hits.clear(); report = null
+        tracker.start(position()); report = null
         inp.start { raw ->
             capture.onHit(raw)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 // nanoTime of the hit -> song time, minus measured input latency
                 val ageSec = (System.nanoTime() - raw.nanos) / 1e9
                 val t = player.currentPosition / 1000.0 - (ageSec + latencyMs / 1000.0) * speed
-                hits += Hit(t, raw.instrument, raw.velocity, raw.source)
+                // hits while paused have no song time
+                if (playing) tracker.add(Hit(t, raw.instrument, raw.velocity, raw.source))
             }
         }
         input = inp
     }
     fun stopInput() {
-        input?.stop(); input = null
-        val loop = session.loop
-        if (loop != null) finishPass(loop.startBeat, loop.endBeat)
-        else if (hits.isNotEmpty()) {
-            val first = session.beatAt(hits.minOf { it.songTime }) - 0.5
-            finishPass(first, session.beatAt(player.currentPosition / 1000.0))
-        }
+        input?.stop()
+        cutPass()
+        input = null
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startInput()
     }
-    DisposableEffect(song.id) { onDispose { input?.stop() } }
+    DisposableEffect(song.id) { onDispose { cutPass(); input?.stop() } } // keep the pass when leaving the screen
 
     // Re-render the chart when it changes or the edit grid toggles.
     LaunchedEffect(chartView, chartVersion, mode == Mode.Edit) {
@@ -152,6 +181,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         chartView?.setSelection(beat?.let { (it * PracticeSession.TICKS_PER_BEAT).roundToInt() })
     }
     LaunchedEffect(speed) {
+        if (session.speed != speed.toDouble()) cutPass() // one pass = one speed
         session.setSpeed(speed.toDouble())
         player.playbackParameters = PlaybackParameters(speed, 1f) // pitch stays the same
     }
@@ -161,12 +191,15 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
             val pos = player.currentPosition / 1000.0
             if (player.isPlaying) capture.onPosition(pos, speed.toDouble(), session.loopTimes())
             session.seekIfNeeded(pos)?.let {
-                // end of a loop pass: score it before jumping back
-                session.loop?.let { l -> if (input != null) finishPass(l.startBeat, l.endBeat) }
+                val end = session.loopTimes()?.second
+                if (input != null && end != null && pos >= end) {
+                    tracker.wrap(editor.chart, it, end, session.speed)?.let(::finishPass)
+                } else cutPass(nextSec = it)
                 player.seekTo((it * 1000).roundToInt().toLong())
             }
+            if (input != null) tracker.poll(editor.chart, position(), session.speed)?.let(::finishPass)
             chartView?.setTick(session.alphaTabTickAt(pos))
-            if (player.playbackState == Player.STATE_ENDED) playing = false
+            if (player.playbackState == Player.STATE_ENDED) { playing = false; cutPass() }
             delay(16)
         }
     }
@@ -174,7 +207,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
     fun onBeatTapped(tick: Int) {
         val beat = tick.toDouble() / PracticeSession.TICKS_PER_BEAT
         when (mode) {
-            Mode.Play -> player.seekTo((editor.chart.tempoMap.timeAt(beat) * 1000).toLong().coerceAtLeast(0))
+            Mode.Play -> seekTo(editor.chart.tempoMap.timeAt(beat))
             Mode.Loop -> {
                 val first = loopFirstBeat
                 if (first == null) {
@@ -185,7 +218,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     loopBars = (loop.startBeat / bpb).toInt() to (loop.endBeat / bpb).toInt()
                     chartView?.setLoopBars(loopBars!!.first, loopBars!!.second)
                     loopFirstBeat = null
-                    player.seekTo((session.startTime() * 1000).toLong().coerceAtLeast(0))
+                    seekTo(session.startTime())
                     mode = Mode.Play
                 }
             }
@@ -198,7 +231,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     selection.select(beat)
                     selectionVersion++
                     // so that Play starts at the step being corrected
-                    if (!playing) player.seekTo((editor.chart.tempoMap.timeAt(beat) * 1000).toLong().coerceAtLeast(0))
+                    if (!playing) seekTo(editor.chart.tempoMap.timeAt(beat))
                 }
             }
         }
@@ -223,6 +256,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     IconButton(enabled = !capture.busy, onClick = {
                         player.pause(); playing = false; showRecorder = false; showTakes = true
                     }) { Icon(Icons.Filled.VideoLibrary, "回放") }
+                    IconButton(onClick = { showTutor = true }) { Icon(Icons.Filled.School, "家教") }
                     if (mode == Mode.Edit) {
                         IconButton(enabled = editor.canUndo, onClick = { editor.undo(); chartChanged() }) {
                             Icon(Icons.AutoMirrored.Filled.Undo, "復原")
@@ -251,6 +285,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     )
                 }
                 saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                historyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 report?.let { r ->
                     val tendency = when {
                         r.meanOffsetMs < -10 -> "偏快 ${(-r.meanOffsetMs).roundToInt()} ms"
@@ -276,7 +311,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledIconButton(onClick = {
                         if (playing) player.pause() else {
-                            if (player.playbackState == Player.STATE_ENDED) player.seekTo((session.startTime() * 1000).toLong())
+                            if (player.playbackState == Player.STATE_ENDED) seekTo(session.startTime())
                             player.play()
                         }
                         playing = !playing
@@ -325,5 +360,24 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                 )
             }
         }
+    }
+
+    if (showTutor) {
+        TutorSheet(editor.chart, history, onDismiss = { showTutor = false }, onApply = { step ->
+            showTutor = false
+            cutPass() // before the loop changes
+            speed = step.speed.toFloat()
+            val bpb = editor.chart.beatsPerBar
+            val bars = step.bars
+            if (bars == null) {
+                session.clearLoop(); loopBars = null; chartView?.setLoopBars(null, null)
+            } else {
+                // setLoop widens to whole bars, so point inside the first and last bar.
+                session.setLoop(bars.fromBeat(bpb) + 0.5, bars.toBeat(bpb) - 0.5)
+                loopBars = (bars.first - 1) to bars.last
+                chartView?.setLoopBars(bars.first - 1, bars.last)
+            }
+            seekTo(session.startTime())
+        })
     }
 }

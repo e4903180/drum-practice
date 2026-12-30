@@ -1,6 +1,6 @@
 # Running the pipeline on the Windows GPU PC
 
-1. Install Python 3.11 and Git. Install the NVIDIA driver.
+1. Install Python 3.11, Git and FFmpeg (`winget install Gyan.FFmpeg`; audio-separator does not start without it). Install the NVIDIA driver.
 2. In the repo:
    ```
    py -3.11 -m venv .venv
@@ -14,3 +14,4 @@
 5. Job server for the app: `cd pipeline && uvicorn drumpipe.server:app --host 0.0.0.0 --port 8765` (set `DRUM_TOKEN` first).
 6. omnizart (optional): install Docker Desktop with WSL2 GPU support, then
    `docker build -t drum-practice/omnizart pipeline\docker\omnizart`, then run the bench with `--transcriber omnizart --input drum_only --separator none`.
+7. Written practice feedback (optional, costs Claude API credit): `pip install -r pipeline\requirements-ai.txt`, set `ANTHROPIC_API_KEY` in the same window (never in the repo), then start the server as in step 5. `DRUM_AI_DAILY_LIMIT` caps requests per day (default 50, 0 = off).
