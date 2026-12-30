@@ -1,4 +1,4 @@
-# ADR-0007: Practice video and synced replay
+# ADR-0009: Practice video and synced replay
 
 Status: accepted (2026-12-30)
 

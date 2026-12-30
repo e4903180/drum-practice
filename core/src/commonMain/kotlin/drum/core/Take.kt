@@ -6,7 +6,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * A recorded practice take. Everything is on one axis, "take seconds": the
- * device's monotonic clock, 0 = when the user pressed record. See ADR-0007.
+ * device's monotonic clock, 0 = when the user pressed record. See ADR-0009.
  *
  * Hits keep their raw timestamp. [latencyMs] is applied when reviewing, so a
  * better calibration can be used on an old take.

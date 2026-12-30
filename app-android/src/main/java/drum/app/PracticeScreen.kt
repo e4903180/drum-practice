@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -29,17 +31,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import drum.core.Instrument
 import drum.core.PracticeSession
+import drum.core.StepSelection
 import kotlinx.coroutines.delay
+import java.io.IOException
 import kotlin.math.roundToInt
 
 private enum class Mode { Play, Loop, Edit }
 
-internal val INSTRUMENT_LABEL = mapOf(
-    Instrument.KD to "大鼓", Instrument.SD to "小鼓", Instrument.HH to "Hi-hat",
-    Instrument.TT to "Tom", Instrument.CY to "銅鈸", Instrument.OT to "其他",
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -52,10 +51,31 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     var loopFirstBeat by remember { mutableStateOf<Double?>(null) }
     var loopBars by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var editInstrument by remember { mutableStateOf(Instrument.SD) }
+    // Manual correction (EditPanel). brush = null: select a step, then edit it.
+    val original = remember(song.id) { song.loadOriginalChart() }
+    val selection = remember(song.id) { StepSelection(editor) }
+    var selectionVersion by remember { mutableIntStateOf(0) }
+    var brush by remember { mutableStateOf<Instrument?>(null) }
+    var listenDrums by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
     var dirty by remember { mutableStateOf(false) }
     var chartView by remember { mutableStateOf<ChartView?>(null) }
 
+    fun chartChanged() { dirty = true; chartVersion++ }
+    fun saveIfDirty() {
+        if (!dirty) return
+        try {
+            store.saveChart(song, editor.chart)
+            dirty = false
+            saveError = null
+        } catch (e: IOException) {
+            saveError = "鼓譜沒有存成功：${e.message}" // stays dirty, so the next edit or exit retries
+        }
+    }
+    // Save shortly after each edit, and at once when leaving the song or the app.
+    LaunchedEffect(chartVersion) { delay(500); saveIfDirty() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { saveIfDirty() }
+    DisposableEffect(song.id) { onDispose { saveIfDirty() } }
 
     val player = remember(song.id) {
         ExoPlayer.Builder(context).build().apply {
@@ -64,6 +84,15 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         }
     }
     DisposableEffect(song.id) { onDispose { player.release() } }
+    // While correcting, the drum stem can replace the drumless backing, at the same position.
+    val audioFile = if (mode == Mode.Edit && listenDrums) song.drumsFile else song.backingFile
+    LaunchedEffect(audioFile) {
+        val item = MediaItem.fromUri(audioFile.toURI().toString())
+        if (player.currentMediaItem != item) {
+            player.setMediaItem(item, player.currentPosition)
+            player.prepare()
+        }
+    }
 
     // Practice video: records the camera, the sound, the hits and the song position together.
     val takeStore = remember(song.id) { TakeStore(context, song) }
@@ -118,6 +147,10 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         chartView?.render(AlphaTex.render(editor.chart, editGrid = mode == Mode.Edit))
         loopBars?.let { (a, b) -> chartView?.setLoopBars(a, b) }
     }
+    LaunchedEffect(chartView, chartVersion, selectionVersion, mode, brush) {
+        val beat = selection.beat.takeIf { mode == Mode.Edit && brush == null }
+        chartView?.setSelection(beat?.let { (it * PracticeSession.TICKS_PER_BEAT).roundToInt() })
+    }
     LaunchedEffect(speed) {
         session.setSpeed(speed.toDouble())
         player.playbackParameters = PlaybackParameters(speed, 1f) // pitch stays the same
@@ -157,9 +190,16 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                 }
             }
             Mode.Edit -> {
-                editor.toggle(beat, editInstrument)
-                dirty = true
-                chartVersion++
+                val b = brush
+                if (b != null) {
+                    editor.toggle(beat, b)
+                    chartChanged()
+                } else {
+                    selection.select(beat)
+                    selectionVersion++
+                    // so that Play starts at the step being corrected
+                    if (!playing) player.seekTo((editor.chart.tempoMap.timeAt(beat) * 1000).toLong().coerceAtLeast(0))
+                }
             }
         }
     }
@@ -174,10 +214,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text(song.title, maxLines = 1) },
                 navigationIcon = {
-                    IconButton(onClick = {
-                        if (dirty) store.saveChart(song, editor.chart)
-                        onBack()
-                    }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
                 },
                 actions = {
                     IconButton(enabled = !capture.busy, onClick = { showRecorder = !showRecorder }) {
@@ -187,10 +224,10 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                         player.pause(); playing = false; showRecorder = false; showTakes = true
                     }) { Icon(Icons.Filled.VideoLibrary, "回放") }
                     if (mode == Mode.Edit) {
-                        IconButton(enabled = editor.canUndo, onClick = { editor.undo(); dirty = true; chartVersion++ }) {
+                        IconButton(enabled = editor.canUndo, onClick = { editor.undo(); chartChanged() }) {
                             Icon(Icons.AutoMirrored.Filled.Undo, "復原")
                         }
-                        IconButton(enabled = editor.canRedo, onClick = { editor.redo(); dirty = true; chartVersion++ }) {
+                        IconButton(enabled = editor.canRedo, onClick = { editor.redo(); chartChanged() }) {
                             Icon(Icons.AutoMirrored.Filled.Redo, "重做")
                         }
                     }
@@ -200,14 +237,20 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         bottomBar = {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 if (mode == Mode.Edit) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Instrument.entries.forEach { inst ->
-                            FilterChip(selected = editInstrument == inst, onClick = { editInstrument = inst },
-                                label = { Text(INSTRUMENT_LABEL.getValue(inst)) })
-                        }
-                    }
-                    Text("點鼓譜上的位置來新增或刪除這個鼓件", style = MaterialTheme.typography.bodySmall)
+                    EditPanel(
+                        selection = selection,
+                        revision = chartVersion to selectionVersion,
+                        brush = brush,
+                        onBrush = { brush = it },
+                        onSelectionChanged = { selectionVersion++ },
+                        onChartChanged = ::chartChanged,
+                        listenDrums = if (song.drumsFile.exists()) listenDrums else null,
+                        onListenDrums = { listenDrums = it },
+                        canRevert = editor.differsFrom(original),
+                        onRevert = { editor.revertTo(original); chartChanged() },
+                    )
                 }
+                saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 report?.let { r ->
                     val tendency = when {
                         r.meanOffsetMs < -10 -> "偏快 ${(-r.meanOffsetMs).roundToInt()} ms"
@@ -229,7 +272,8 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     Slider(value = speed, onValueChange = { speed = (it * 20).roundToInt() / 20f },
                         valueRange = 0.5f..1.5f, steps = 19, modifier = Modifier.weight(1f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // wraps: with a loop set, the chips don't fit on one line of a phone
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledIconButton(onClick = {
                         if (playing) player.pause() else {
                             if (player.playbackState == Player.STATE_ENDED) player.seekTo((session.startTime() * 1000).toLong())
@@ -255,7 +299,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                         }
                     }, label = { Text(if (input != null) "評分中（${input!!.name}）" else "評分") })
                     FilterChip(selected = mode == Mode.Edit, enabled = !capture.busy, onClick = {
-                        if (mode == Mode.Edit && dirty) { store.saveChart(song, editor.chart); dirty = false }
+                        saveIfDirty()
                         mode = if (mode == Mode.Edit) Mode.Play else Mode.Edit
                     }, label = { Text("修正鼓譜") })
                 }

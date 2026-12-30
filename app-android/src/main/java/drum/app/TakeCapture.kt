@@ -56,7 +56,7 @@ import java.io.BufferedOutputStream
  *
  * The sound comes from our own mic stream and not from CameraX, because the
  * onset detector needs the mic at the same time and its samples have exact
- * timestamps. See ADR-0007.
+ * timestamps. See ADR-0009.
  */
 class TakeCapture(private val context: Context, private val store: TakeStore) {
     class Setup(val chart: Chart, val latencyMs: Double, val inputName: String, val inputIsMic: Boolean)

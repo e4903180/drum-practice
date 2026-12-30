@@ -48,6 +48,38 @@ class ChartEditor(initial: Chart) {
         apply(merged)
     }
 
+    /**
+     * True if [move] would succeed: there is a hit at [beat], the target step is
+     * inside the chart, and the same drum isn't already hit there (moving onto
+     * it would silently drop one of the two hits).
+     */
+    fun canMove(beat: Double, instrument: Instrument, steps: Int): Boolean {
+        val to = snap(beat) + steps.toDouble() / chart.subdivision
+        return steps != 0 && to >= 0 && to < chart.gridBars * chart.beatsPerBar &&
+            hasHit(beat, instrument) && !hasHit(to, instrument)
+    }
+
+    /**
+     * Move a hit by [steps] grid steps (negative = earlier). Its time becomes the
+     * time of the new step. Returns the new beat, or null if [canMove] is false.
+     */
+    fun move(beat: Double, instrument: Instrument, steps: Int): Double? {
+        if (!canMove(beat, instrument, steps)) return null
+        val from = snap(beat)
+        val to = snap(from + steps.toDouble() / chart.subdivision)
+        apply(chart.events.map {
+            if (it.instrument == instrument && same(it.beat, from)) it.copy(beat = to, time = chart.tempoMap.timeAt(to))
+            else it
+        })
+        return to
+    }
+
+    /** True if the hits differ from [original]. The order of events doesn't matter. */
+    fun differsFrom(original: Chart): Boolean = chart.events.toSet() != original.events.toSet()
+
+    /** Go back to the events of [original] (the automatic transcription). Can be undone. */
+    fun revertTo(original: Chart) = apply(original.events)
+
     /** Remove every hit of one instrument in [fromBeat, toBeat). */
     fun clearRange(fromBeat: Double, toBeat: Double, instrument: Instrument? = null) {
         apply(chart.events.filterNot {
@@ -68,10 +100,12 @@ class ChartEditor(initial: Chart) {
     }
 
     private fun apply(events: List<ChartEvent>) {
+        val sorted = events.sortedWith(compareBy({ it.beat }, { it.instrument.ordinal }))
+        if (sorted.toSet() == chart.events.toSet()) return // nothing changed: no empty undo step
         undoStack.addLast(chart)
         if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
         redoStack.clear()
-        chart = chart.copy(events = events.sortedWith(compareBy({ it.beat }, { it.instrument.ordinal })))
+        chart = chart.copy(events = sorted)
     }
 
     private fun same(a: Double, b: Double) = abs(a - b) < 1e-6
