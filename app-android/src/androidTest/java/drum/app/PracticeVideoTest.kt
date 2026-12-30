@@ -68,7 +68,7 @@ class PracticeVideoTest {
                 ChartEvent(b * 0.5, b.toDouble(), if (b % 2 == 0) Instrument.KD else Instrument.SD),
             )
         }
-        SongStore(context).saveChart(song, Chart(title = "Test", tempoBpm = 120.0, beats = (0..80).map { it * 0.5 }, events = events))
+        song.chartFile.writeText(Chart(title = "Test", tempoBpm = 120.0, beats = (0..80).map { it * 0.5 }, events = events).toJson())
         return song
     }
 
