@@ -29,9 +29,12 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           IMG="system-images;android-34;google_apis;x86_64"
           (yes || true) | sdkmanager --install emulator platform-tools "$IMG" > /dev/null
+          # avdmanager and the emulator look in different default folders
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
           nohup emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim \
             -camera-back emulated -camera-front emulated -memory 4096 > emulator.log 2>&1 &
+          sleep 5; kill -0 $! || { cat emulator.log; exit 1; }  # fail now, not after the boot timeout
       - run: cd app-android && ./gradlew assembleDebug assembleDebugAndroidTest
       - name: Wait for the emulator
         run: |
