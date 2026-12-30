@@ -116,6 +116,95 @@ class ChartEditorTest {
     }
 }
 
+class ChartEditorMoveTest {
+    @Test fun movesOneHitAndItsTime() {
+        val ed = ChartEditor(chart(1.0 to Instrument.TT, 1.0 to Instrument.HH))
+        assertEquals(1.25, ed.move(1.0, Instrument.TT, 1))
+        assertEquals(listOf(1.0 to Instrument.HH, 1.25 to Instrument.TT), ed.chart.events.map { it.beat to it.instrument })
+        approx(0.625, ed.chart.events[1].time)
+        ed.undo()
+        assertTrue(ed.hasHit(1.0, Instrument.TT))
+    }
+
+    @Test fun refusesMovesThatLeaveTheChartOrEatAnotherHit() {
+        val ed = ChartEditor(chart(0.0 to Instrument.KD, 0.25 to Instrument.KD, 19.75 to Instrument.CY))
+        assertNull(ed.move(0.0, Instrument.KD, -1))
+        assertNull(ed.move(0.0, Instrument.KD, 1))
+        assertNull(ed.move(19.75, Instrument.CY, 1))
+        assertNull(ed.move(3.0, Instrument.KD, 1)) // no hit there
+        assertFalse(ed.canUndo)
+    }
+
+    @Test fun editsThatChangeNothingAddNoUndoStep() {
+        val ed = ChartEditor(chart(0.0 to Instrument.KD))
+        ed.clearRange(4.0, 8.0)
+        ed.reassign(0.0, Instrument.KD, Instrument.KD)
+        assertFalse(ed.canUndo)
+    }
+
+    @Test fun revertCanBeUndone() {
+        // the pipeline orders by time, so drums on one step can be in any order
+        val original = chart(0.0 to Instrument.HH, 0.0 to Instrument.KD)
+        val ed = ChartEditor(original)
+        ed.toggle(1.0, Instrument.CY)
+        assertTrue(ed.differsFrom(original))
+        ed.revertTo(original)
+        assertFalse(ed.differsFrom(original))
+        ed.undo()
+        assertTrue(ed.hasHit(1.0, Instrument.CY))
+    }
+}
+
+class StepSelectionTest {
+    private val ed = ChartEditor(chart(1.0 to Instrument.SD, 1.0 to Instrument.HH, 2.0 to Instrument.KD))
+    private val sel = StepSelection(ed)
+
+    @Test fun selectingAStepPicksAHit() {
+        sel.select(2.1)
+        assertEquals(2.0 to Instrument.KD, sel.beat to sel.instrument)
+        sel.select(3.0)
+        assertNull(sel.instrument)
+        sel.select(1.0)
+        assertEquals(setOf(Instrument.SD, Instrument.HH), sel.instruments)
+        assertEquals(Instrument.SD, sel.instrument)
+    }
+
+    @Test fun tapAddsThenPicks() {
+        sel.select(1.0)
+        assertTrue(sel.tap(Instrument.CY)) // not there yet: added
+        assertEquals(Instrument.CY, sel.instrument)
+        assertFalse(sel.tap(Instrument.HH)) // already there: only picked
+        assertEquals(Instrument.HH, sel.instrument)
+        assertEquals(3, sel.instruments.size)
+    }
+
+    @Test fun deleteMoveAndChangeFollowTheHit() {
+        sel.select(1.0)
+        assertTrue(sel.move(1))
+        assertEquals(1.25 to Instrument.SD, sel.beat to sel.instrument)
+        assertTrue(sel.changeTo(Instrument.TT))
+        assertTrue(ed.hasHit(1.25, Instrument.TT))
+        assertFalse(ed.hasHit(1.25, Instrument.SD))
+        assertTrue(sel.delete())
+        assertNull(sel.instrument)
+        assertFalse(sel.delete())
+    }
+
+    @Test fun changeRefusesADrumAlreadyThere() {
+        sel.select(1.0)
+        assertFalse(sel.changeTo(Instrument.HH))
+        assertEquals(2, sel.instruments.size)
+    }
+
+    @Test fun undoDropsAPickedHitThatIsGone() {
+        sel.select(3.0)
+        sel.tap(Instrument.TT)
+        ed.undo()
+        assertNull(sel.instrument)
+        assertEquals(3.0, sel.beat)
+    }
+}
+
 class AlphaTexTest {
     @Test fun rendersSimplestDurations() {
         val c = chart(
@@ -137,8 +226,15 @@ class AlphaTexTest {
     }
 
     @Test fun editGridWritesEveryStep() {
-        val bar = AlphaTex.render(chart(1.0 to Instrument.SD), editGrid = true).lines().last { it.isNotBlank() }
+        val bar = AlphaTex.render(chart(1.0 to Instrument.SD), editGrid = true).lines().first { "SD.16" in it }
+            .removeSuffix(" |")
         assertEquals(16, bar.split(" ").size)
         assertEquals("SD.16", bar.split(" ")[4])
+    }
+
+    @Test fun editGridShowsBarsAfterTheLastHit() {
+        val c = chart(1.0 to Instrument.SD) // 17 beats = 5 bars, hits only in the first
+        assertEquals(0, AlphaTex.render(c).count { it == '|' })
+        assertEquals(4, AlphaTex.render(c, editGrid = true).count { it == '|' })
     }
 }

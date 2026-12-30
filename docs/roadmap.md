@@ -9,6 +9,7 @@
 3. [x] Bench tool on MDB Drums (real recordings, CC BY-NC-SA, outside the repo)
 4. [x] KMP shared core: chart model, tempo map, loop/speed math, chart editing
 5. [x] Android app MVP: chart view (alphaTab in WebView), synced backing, speed without pitch change, A-B loop, edit notes
+   - [x] Manual correction: select, add, delete, move, change drum, undo, autosave, back to the original (ADR-0007). iOS UI still to do
 6. [ ] iOS app (SwiftUI + core xcframework, built on Mac)
 7. [ ] App ↔ pipeline server (upload, job status, download)
 8. [ ] First install on a real phone; signing key; GitHub Releases (ask before publishing)

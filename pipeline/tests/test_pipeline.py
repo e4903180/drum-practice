@@ -130,3 +130,96 @@ def test_chart_grid_starts_at_or_before_zero():
     assert chart["beats"][0] <= 0.0 + 1e-9
     assert all(e["beat"] >= 0 for e in chart["events"])
     assert [e["beat"] for e in chart["events"]] == [0.0, 2.0]
+
+
+JOB = "a" * 32
+
+
+def _load_server(tmp_path, monkeypatch, process=None):
+    """A fresh server module on tmp_path, with a fake process_song."""
+    import importlib
+    import drumpipe.process as process_mod
+    monkeypatch.setenv("DRUM_JOBS", str(tmp_path))
+    # patched before the reload, so jobs resumed at import use it too
+    monkeypatch.setattr(process_mod, "process_song",
+                        process or (lambda song, out, **kw: {"chart": None}))
+    import drumpipe.server as server
+    server = importlib.reload(server)
+    from fastapi.testclient import TestClient
+    return server, TestClient(server.app)
+
+
+def _wait(client, job, *states):
+    import time
+    for _ in range(100):
+        s = client.get(f"/jobs/{job}").json()
+        if s["status"] in states:
+            return s
+        time.sleep(0.02)
+    pytest.fail(f"job stayed {s}")
+
+
+def _old_job(tmp_path, **status):
+    d = tmp_path / JOB
+    d.mkdir()
+    (d / "input.wav").write_bytes(b"x")
+    (d / "status.json").write_text(json.dumps(status))
+
+
+@pytest.mark.parametrize("state", ["queued", "running"])
+def test_server_resumes_unfinished_jobs_after_restart(tmp_path, monkeypatch, state):
+    _old_job(tmp_path, status=state)
+    _, c = _load_server(tmp_path, monkeypatch)
+    assert _wait(c, JOB, "done")["attempts"] == 1
+
+
+def test_server_gives_up_on_a_job_that_keeps_killing_it(tmp_path, monkeypatch):
+    _old_job(tmp_path, status="running", attempts=2)
+    _, c = _load_server(tmp_path, monkeypatch)
+    assert "server stopped" in _wait(c, JOB, "failed")["error"]
+
+
+def test_server_reports_failure_and_keeps_working(tmp_path, monkeypatch):
+    def process(song, out, **kw):
+        if song.read_bytes() == b"bad":
+            raise RuntimeError("no drums")
+        return {"chart": None}
+
+    server, c = _load_server(tmp_path, monkeypatch, process)
+    bad = c.post("/jobs", files={"file": ("s.wav", b"bad")}).json()["id"]
+    assert _wait(c, bad, "failed")["error"] == "no drums"
+
+    # the status file can't be written (disk full): the worker must survive
+    real = server._set_status
+
+    def full_disk(job, **kw):
+        if kw.get("status") != "queued":
+            raise OSError("disk full")
+        real(job, **kw)
+
+    monkeypatch.setattr(server, "_set_status", full_disk)
+    c.post("/jobs", files={"file": ("s.wav", b"ok")})
+    server._q.join()
+    monkeypatch.setattr(server, "_set_status", real)
+    ok = c.post("/jobs", files={"file": ("s.wav", b"ok")}).json()["id"]
+    _wait(c, ok, "done")
+
+
+def test_server_rejected_uploads_leave_nothing_behind(tmp_path, monkeypatch):
+    server, c = _load_server(tmp_path, monkeypatch)
+    monkeypatch.setattr(server, "MAX_BYTES", 10)
+    assert c.post("/jobs", files={"file": ("s.wav", b"0" * 50)}).status_code == 413
+    assert c.post("/jobs", files={"file": ("s.wav", b"")}).status_code == 400
+    # refused from Content-Length alone, before the body is read
+    big = b"0" * (server.FORM_OVERHEAD + 100)
+    assert c.post("/jobs", files={"file": ("s.exe", big)}).status_code == 413
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_server_token(tmp_path, monkeypatch):
+    _, c = _load_server(tmp_path, monkeypatch)
+    monkeypatch.setenv("DRUM_TOKEN", "密碼")
+    assert c.get(f"/jobs/{JOB}").status_code == 401
+    assert c.get(f"/jobs/{JOB}", headers={"Authorization": "Bearer x"}).status_code == 401
+    monkeypatch.setenv("DRUM_TOKEN", "abc")
+    assert c.get(f"/jobs/{JOB}", headers={"Authorization": "Bearer abc"}).status_code == 404

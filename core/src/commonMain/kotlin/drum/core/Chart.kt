@@ -50,6 +50,12 @@ data class Chart(
             return maxOf(1, (last / beatsPerBar).toInt() + 1)
         }
 
+    /**
+     * Bars to show while editing: the whole beat grid, so hits can also be added
+     * after the last transcribed one.
+     */
+    val gridBars: Int get() = maxOf(barCount, (beats.size + beatsPerBar - 1) / beatsPerBar)
+
     fun toJson(): String = json.encodeToString(serializer(), this)
 
     companion object {
