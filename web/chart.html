@@ -9,14 +9,17 @@
   #wrap { position: relative; }
   #cursor { position: absolute; width: 3px; background: #e8590c; pointer-events: none; display: none; z-index: 10; }
   .loopband { position: absolute; background: rgba(64, 128, 255, 0.15); pointer-events: none; z-index: 5; }
+  #selection { position: absolute; background: rgba(232, 89, 12, 0.18); border: 1px solid #e8590c; border-radius: 4px;
+    box-sizing: border-box; pointer-events: none; display: none; z-index: 6; }
 </style>
 <script src="alphatab/alphaTab.min.js"></script>
 </head>
 <body>
-<div id="wrap"><div id="at"></div><div id="cursor"></div></div>
+<div id="wrap"><div id="at"></div><div id="cursor"></div><div id="selection"></div></div>
 <script>
 // Bridge contract (see ChartWebView.kt):
-//   app -> page: renderTex(tex), setTick(tick), setLoop(startBar, endBar|null)
+//   app -> page: renderTex(tex), setTick(tick), setLoop(startBar, endBar|null),
+//                setSelection(tick|null): highlight one step; kept across renders
 //   page -> app: DrumBridge.onBeatTapped(tick), DrumBridge.onRendered(barCount)
 const bridge = window.DrumBridge || { onBeatTapped: t => console.log('tap', t), onRendered: n => console.log('rendered', n) };
 const api = new alphaTab.AlphaTabApi(document.getElementById('at'), {
@@ -57,6 +60,22 @@ window.setTick = tick => {
     window.scrollTo({ top: Math.max(0, b.line.y - 80), behavior: 'smooth' });
   }
 };
+// Selected step while editing. Bounds change with every render, so it is drawn again then.
+const selection = document.getElementById('selection');
+let selectedTick = null;
+function drawSelection() {
+  const b = selectedTick == null ? null : beatBoundsAt(selectedTick);
+  if (!b) { selection.style.display = 'none'; return; }
+  const w = 18;
+  Object.assign(selection.style, { display: 'block', left: (b.x - w / 2) + 'px', width: w + 'px',
+    top: b.line.y + 'px', height: b.line.h + 'px' });
+  // a hit moved onto another line must stay in view
+  if (b.line.y < scrollY || b.line.y + b.line.h > scrollY + innerHeight) {
+    window.scrollTo({ top: Math.max(0, b.line.y - 80), behavior: 'smooth' });
+  }
+}
+window.setSelection = tick => { selectedTick = tick; drawSelection(); };
+api.postRenderFinished.on(drawSelection);
 // Loop highlight: one band per bar inside [startBar, endBar)
 window.setLoop = (startBar, endBar) => {
   root.querySelectorAll('.loopband').forEach(e => e.remove());

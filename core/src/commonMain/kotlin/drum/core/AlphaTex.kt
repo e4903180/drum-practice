@@ -15,7 +15,8 @@ import kotlin.math.round
 object AlphaTex {
     /**
      * @param editGrid write every grid step (all 16ths), so each step is a
-     *   tappable beat in alphaTab while editing.
+     *   tappable beat in alphaTab while editing, and every bar of the beat
+     *   grid, also the empty ones after the last hit.
      */
     fun render(chart: Chart, editGrid: Boolean = false): String {
         require(chart.subdivision == 4 || chart.subdivision == 2) {
@@ -36,7 +37,7 @@ object AlphaTex {
         for (i in Instrument.entries) sb.append("\\articulation ${i.name} ${i.gmNote}\n")
         sb.append("\\ts ${chart.timeSignature[0]} ${chart.timeSignature[1]}\n\\clef neutral\n")
 
-        val bars = (0 until chart.barCount).map { bar ->
+        val bars = (0 until if (editGrid) chart.gridBars else chart.barCount).map { bar ->
             (0 until bpb).joinToString(" ") { beatInBar ->
                 renderBeat((bar * bpb + beatInBar) * sub, sub, steps, editGrid)
             }
