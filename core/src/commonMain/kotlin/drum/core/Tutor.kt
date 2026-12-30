@@ -84,7 +84,7 @@ data class TutorReport(
 
 /**
  * Rule-based tutor: works offline and always gives the same answer for the same
- * practice. Thresholds and reasons are in ADR-0007.
+ * practice. Thresholds and reasons are in ADR-0008.
  *
  * A microphone can't tell drums apart and one onset covers a whole chord, so
  * with mic input per-drum findings use only notes that stand alone.

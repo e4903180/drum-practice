@@ -29,7 +29,7 @@ data class Difficulty(
 /**
  * Grades a chart from countable things: how fast the hands and the kick foot
  * move in the busy bars, how much falls off the beat, how often the pattern
- * changes, and how many parts of the kit are used. See ADR-0007.
+ * changes, and how many parts of the kit are used. See ADR-0008.
  */
 object DifficultyGrader {
     const val MIN_EVENTS = 8

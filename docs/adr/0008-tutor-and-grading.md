@@ -1,4 +1,4 @@
-# ADR-0007: Rule-based tutor in core, Claude only words it
+# ADR-0008: Rule-based tutor in core, Claude only words it
 
 Status: accepted (2026-12-30)
 

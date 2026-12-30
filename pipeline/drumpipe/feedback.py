@@ -1,7 +1,7 @@
 """Optional: turn the app's rule-based tutor report into a short written review.
 
 The rules in core/ (Tutor.kt) find the problems and pick the next step, and
-work without this. Claude only words them, see docs/adr/0007-tutor-and-grading.md.
+work without this. Claude only words them, see docs/adr/0008-tutor-and-grading.md.
 
 Setup on the server: `pip install -r requirements-ai.txt` and credentials in
 the environment (ANTHROPIC_API_KEY, or an `ant auth login` profile). Never put
