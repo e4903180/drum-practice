@@ -361,6 +361,7 @@ private fun HitLane(review: TakeReview, takeSec: Double, onScrub: (Double) -> Un
     val text = rememberTextMeasurer()
     val now by rememberUpdatedState(takeSec)
     val ink = MaterialTheme.colorScheme.onSurface
+    val paper = MaterialTheme.colorScheme.surface
     val rowH = 22.dp
     val pxPerSec = 150.dp
     Canvas(
@@ -411,7 +412,11 @@ private fun HitLane(review: TakeReview, takeSec: Double, onScrub: (Double) -> Un
             }
         }
         rows.forEachIndexed { i, inst ->
-            drawText(text.measure(inst?.let { INSTRUMENT_LABEL.getValue(it) } ?: "多打", small.copy(color = ink)), topLeft = Offset(2f, i * h))
+            val label = text.measure(inst?.let { INSTRUMENT_LABEL.getValue(it) } ?: "多打", small.copy(color = ink))
+            val top = (i + 0.5f) * h - label.size.height / 2f
+            // a solid background, so marks scroll away under the label
+            drawRect(paper, Offset(0f, i * h), Size(label.size.width + 6.dp.toPx(), h))
+            drawText(label, topLeft = Offset(2f, top))
         }
     }
 }
