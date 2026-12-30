@@ -77,9 +77,14 @@ function drawSelection() {
 window.setSelection = tick => { selectedTick = tick; drawSelection(); };
 api.postRenderFinished.on(drawSelection);
 // Loop highlight: one band per bar inside [startBar, endBar)
-window.setLoop = (startBar, endBar) => {
+// Drawn again after every render, because edits and resizing move the bars.
+let loopBars = null;
+window.setLoop = (startBar, endBar) => { loopBars = endBar == null ? null : [startBar, endBar]; drawLoop(); };
+api.postRenderFinished.on(drawLoop);
+function drawLoop() {
   root.querySelectorAll('.loopband').forEach(e => e.remove());
-  if (endBar == null || !api.boundsLookup) return;
+  if (!loopBars || !api.boundsLookup) return;
+  const [startBar, endBar] = loopBars;
   for (const sys of api.boundsLookup.staffSystems) for (const mb of sys.bars) {
     if (mb.index >= startBar && mb.index < endBar) {
       const d = document.createElement('div');
@@ -89,7 +94,7 @@ window.setLoop = (startBar, endBar) => {
       root.appendChild(d);
     }
   }
-};
+}
 </script>
 </body>
 </html>
