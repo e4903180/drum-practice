@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -32,13 +33,14 @@ class MainActivity : ComponentActivity() {
         val store = SongStore(this)
         setContent {
             MaterialTheme {
-                var current by remember { mutableStateOf<Song?>(null) }
-                val song = current
+                // Saved by id, so turning the phone doesn't leave the song.
+                var currentId by rememberSaveable { mutableStateOf<String?>(null) }
+                val song = remember(currentId) { currentId?.let(store::find) }
                 if (song == null) {
-                    LibraryScreen(store, onOpen = { current = it })
+                    LibraryScreen(store, onOpen = { currentId = it.id })
                 } else {
-                    BackHandler { current = null }
-                    PracticeScreen(song, store, onBack = { current = null })
+                    BackHandler { currentId = null }
+                    PracticeScreen(song, store, onBack = { currentId = null })
                 }
             }
         }
