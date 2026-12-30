@@ -71,7 +71,13 @@ class PipelineClient(
     suspend fun fetch(id: String, song: Song, onStatus: (String) -> Unit) = withContext(Dispatchers.IO) {
         while (true) {
             val s = retrying(onStatus) {
-                get("/jobs/$id") { Json.parseToJsonElement(it.body!!.string()).jsonObject }
+                get("/jobs/$id") { r ->
+                    try {
+                        Json.parseToJsonElement(r.body!!.string()).jsonObject
+                    } catch (e: IllegalArgumentException) { // e.g. a Wi-Fi login page
+                        throw IOException("伺服器的回覆看不懂", e)
+                    }
+                }
             }
             when (s["status"]?.jsonPrimitive?.content) {
                 "done" -> break

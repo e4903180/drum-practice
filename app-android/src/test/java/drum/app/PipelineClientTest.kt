@@ -31,7 +31,7 @@ class PipelineClientTest {
     @After fun tearDown() = server.shutdown()
 
     private fun reply(body: String, code: Int = 200) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
-    private fun dropConnection() = server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+    private fun dropConnection() = server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
     private fun fetch() = runBlocking { client.fetch("j", song) {} }
 
     @Test fun uploadSendsTheFileAndToken() {
@@ -47,6 +47,7 @@ class PipelineClientTest {
         reply("""{"status":"queued"}""")
         dropConnection()
         reply("", 502)
+        reply("<html>please log in</html>")
         reply("""{"status":"done"}""")
         reply("BACKING")
         dropConnection()
