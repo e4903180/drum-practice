@@ -21,5 +21,6 @@
 4. [ ] AI feedback, chart difficulty levels, practice suggestions
    - [x] Practice history, weak spots, levels, next step (rules in core, Android sheet)
    - [x] Optional written feedback by Claude on the server (tested with fake answers only)
-   - [ ] Check thresholds on real practice and real charts; try with a real API key; iOS sheet
+   - [x] Levels checked on the 23 MDB Drums tracks
+   - [ ] Check weak-spot thresholds on real practice; try with a real API key; iOS sheet
 5. [ ] Online lessons (last)

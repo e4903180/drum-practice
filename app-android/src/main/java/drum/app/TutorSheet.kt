@@ -55,6 +55,7 @@ fun TutorSheet(chart: Chart, history: List<PassRecord>, onApply: (NextStep) -> U
                     val why = TutorText.reasons(difficulty)
                     if (why.isNotEmpty()) Text(why.joinToString("、"))
                     hardest?.let { Text("最難的是${TutorText.bars(it)}") }
+                    Text("依鼓譜計算。自動轉譜有錯時可能差一級，修正鼓譜後會更新", style = MaterialTheme.typography.bodySmall)
                 }
             }
             Section("下一步") {

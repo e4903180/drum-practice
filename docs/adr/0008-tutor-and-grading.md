@@ -33,6 +33,7 @@ Feature 2 needs a practice history, weak spots, difficulty levels and a next ste
 - A learned difficulty model: no labelled charts to train on.
 
 ## Consequences
-- The thresholds and level limits are reasoned from typical grooves and synthetic playing. They have **not** been checked against real practice or real charts yet. Do that once there is a kit, and on the MDB Drums charts, before relying on them.
-- Transcription errors change the level. Correcting the chart updates it.
+- The weak-spot thresholds are reasoned from synthetic playing and have **not** been checked against real practice yet. Do that once there is a kit.
+- The levels were run on the 23 MDB Drums tracks (`docs/bench/2026-12-30-difficulty-levels.md`): with human annotations all are within one level of a guess made from the style, rank correlation 0.81. There are no real labels, so the limits were left as they are.
+- Transcription errors move the level by one on about half the tracks (13 of 23, one moved by more), mostly towards the middle. The app says so, and correcting the chart updates it.
 - `pipeline/tests/data/tutor_report.json` is read by the core and the server tests, so the two can't drift apart.

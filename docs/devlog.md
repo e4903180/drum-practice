@@ -15,3 +15,4 @@
 - Scoring fix: hits around a loop wrap now count for the right pass, and starting or stopping mid-loop no longer reports the unplayed bars as missed.
 - Optional `POST /feedback`: Claude words the report. Tested against a fake API only, no key yet.
 - Manual chart correction (ADR-0007): select/brush tools, move and change drum, autosave, kept original, drum stem playback while editing. Fixed: edits were lost on the system back gesture. Tap and highlight checked in headless Chromium on all 320 steps of a 20-bar chart; not yet on a phone.
+- Difficulty levels run on MDB Drums: the order makes sense (rank correlation 0.81 with style guesses). Baseline transcription moves the level by one on about half the tracks.
