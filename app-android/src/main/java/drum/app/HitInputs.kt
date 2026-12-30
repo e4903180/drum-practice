@@ -78,8 +78,14 @@ class MidiHitInput(context: Context) : HitInput {
     }
 }
 
-/** Acoustic kit through the phone mic, with the shared OnsetDetector. Use headphones for the backing. */
-class MicHitInput : HitInput {
+/** Mono float samples and the nanoTime of the first one. Called on the mic thread. */
+typealias AudioTap = (block: FloatArray, count: Int, startNanos: Long) -> Unit
+
+/**
+ * Acoustic kit through the phone mic, with the shared OnsetDetector. Use headphones for the backing.
+ * [audioTap] gets the same samples, so a take's sound and its hits share one clock.
+ */
+class MicHitInput(private val audioTap: AudioTap? = null) : HitInput {
     override val name = "麥克風（原聲鼓）"
     override val source = HitSource.MIC
     @Volatile private var running = false
@@ -87,7 +93,7 @@ class MicHitInput : HitInput {
 
     @SuppressLint("MissingPermission") // caller checks RECORD_AUDIO
     override fun start(onHit: (RawHit) -> Unit) {
-        val sr = 44100
+        val sr = SAMPLE_RATE
         val minBuf = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         val rec = AudioRecord(
             MediaRecorder.AudioSource.UNPROCESSED, sr, AudioFormat.CHANNEL_IN_MONO,
@@ -107,6 +113,7 @@ class MicHitInput : HitInput {
                 if (n <= 0) continue
                 samples += n
                 if (startNanos < 0) startNanos = System.nanoTime() - samples * 1_000_000_000L / sr
+                audioTap?.invoke(block, n, startNanos + (samples - n) * 1_000_000_000L / sr)
                 for (t in det.process(block, n)) {
                     onHit(RawHit(startNanos + (t * 1e9).toLong(), null, 100, HitSource.MIC))
                 }
@@ -120,5 +127,9 @@ class MicHitInput : HitInput {
         running = false
         thread?.join(500)
         thread = null
+    }
+
+    companion object {
+        const val SAMPLE_RATE = 44100
     }
 }

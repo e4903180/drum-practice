@@ -99,6 +99,13 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         }
     }
 
+    // Practice video: records the camera, the sound, the hits and the song position together.
+    val takeStore = remember(song.id) { TakeStore(context, song) }
+    val capture = remember(song.id) { TakeCapture(context, takeStore) }
+    var showRecorder by remember { mutableStateOf(false) }
+    var showTakes by remember { mutableStateOf(false) }
+    DisposableEffect(song.id) { onDispose { capture.stop() } }
+
     // Scoring (feature 2 groundwork): hits from an e-drum (MIDI) or the mic.
     var input by remember { mutableStateOf<HitInput?>(null) }
     var report by remember { mutableStateOf<PracticeReport?>(null) }
@@ -140,9 +147,10 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
     }
     fun startInput() {
         val midi = MidiHitInput(context)
-        val inp: HitInput = if (midi.available()) midi else MicHitInput()
+        val inp: HitInput = if (midi.available()) midi else MicHitInput(capture::onAudio)
         tracker.start(position()); report = null
         inp.start { raw ->
+            capture.onHit(raw)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 // nanoTime of the hit -> song time, minus measured input latency
                 val ageSec = (System.nanoTime() - raw.nanos) / 1e9
@@ -181,6 +189,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
     LaunchedEffect(playing, session) {
         while (playing) {
             val pos = player.currentPosition / 1000.0
+            if (player.isPlaying) capture.onPosition(pos, speed.toDouble(), session.loopTimes())
             val ended = player.playbackState == Player.STATE_ENDED
             val seekTo = if (ended) session.seekAtSongEnd(pos) else session.seekIfNeeded(pos)
             seekTo?.let {
@@ -235,6 +244,11 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         }
     }
 
+    if (showTakes) {
+        TakesScreen(takeStore, onBack = { showTakes = false })
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -243,6 +257,12 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
                 },
                 actions = {
+                    IconButton(enabled = !capture.busy, onClick = { showRecorder = !showRecorder }) {
+                        Icon(Icons.Filled.Videocam, "練習錄影")
+                    }
+                    IconButton(enabled = !capture.busy, onClick = {
+                        player.pause(); playing = false; showRecorder = false; showTakes = true
+                    }) { Icon(Icons.Filled.VideoLibrary, "回放") }
                     IconButton(onClick = { showTutor = true }) { Icon(Icons.Filled.School, "家教") }
                     if (mode == Mode.Edit) {
                         IconButton(enabled = editor.canUndo, onClick = { editor.undo(); chartChanged() }) {
@@ -311,7 +331,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                             session.clearLoop(); loopBars = null; chartView?.setLoopBars(null, null)
                         }, label = { Text("取消循環 ${loopBars!!.first + 1}–${loopBars!!.second} 小節") })
                     }
-                    FilterChip(selected = input != null, onClick = {
+                    FilterChip(selected = input != null, enabled = !capture.busy, onClick = {
                         when {
                             input != null -> stopInput()
                             MidiHitInput(context).available() -> startInput()
@@ -320,7 +340,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                             else -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     }, label = { Text(if (input != null) "評分中（${input!!.name}）" else "評分") })
-                    FilterChip(selected = mode == Mode.Edit, onClick = {
+                    FilterChip(selected = mode == Mode.Edit, enabled = !capture.busy, onClick = {
                         saveIfDirty()
                         mode = if (mode == Mode.Edit) Mode.Play else Mode.Edit
                     }, label = { Text("修正鼓譜") })
@@ -328,11 +348,25 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
             }
         },
     ) { pad ->
-        ChartWebView(
-            modifier = Modifier.padding(pad).fillMaxSize(),
-            onBeatTapped = ::onBeatTapped,
-            onReady = { chartView = it },
-        )
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            ChartWebView(
+                modifier = Modifier.fillMaxSize(),
+                onBeatTapped = ::onBeatTapped,
+                onReady = { chartView = it },
+            )
+            if (showRecorder) {
+                RecordPanel(
+                    capture = capture,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    onStart = {
+                        if (mode == Mode.Edit) mode = Mode.Play
+                        if (input == null) startInput()
+                        TakeCapture.Setup(editor.chart, latencyMs.toDouble(), input!!.name, input is MicHitInput)
+                    },
+                    onSaved = { if (it) { player.pause(); playing = false; stopInput(); showRecorder = false; showTakes = true } },
+                )
+            }
+        }
     }
 
     if (showTutor) {

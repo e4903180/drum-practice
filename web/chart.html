@@ -8,6 +8,8 @@
   #at { width: 100%; }
   #wrap { position: relative; }
   #cursor { position: absolute; width: 3px; background: #e8590c; pointer-events: none; display: none; z-index: 10; }
+  .mark { position: absolute; transform: translateX(-50%); font: bold 10px/13px sans-serif; color: #fff;
+    min-width: 13px; height: 13px; border-radius: 7px; text-align: center; pointer-events: none; z-index: 8; }
   .loopband { position: absolute; background: rgba(64, 128, 255, 0.15); pointer-events: none; z-index: 5; }
   #selection { position: absolute; background: rgba(232, 89, 12, 0.18); border: 1px solid #e8590c; border-radius: 4px;
     box-sizing: border-box; pointer-events: none; display: none; z-index: 6; }
@@ -19,6 +21,7 @@
 <script>
 // Bridge contract (see ChartWebView.kt):
 //   app -> page: renderTex(tex), setTick(tick), setLoop(startBar, endBar|null),
+//                setMarks([{tick, kind, inst, ms}]) for the replay (TakeReview.chartMarksJson),
 //                setSelection(tick|null): highlight one step; kept across renders
 //   page -> app: DrumBridge.onBeatTapped(tick), DrumBridge.onRendered(barCount)
 const bridge = window.DrumBridge || { onBeatTapped: t => console.log('tap', t), onRendered: n => console.log('rendered', n) };
@@ -60,6 +63,27 @@ window.setTick = tick => {
     window.scrollTo({ top: Math.max(0, b.line.y - 80), behavior: 'smooth' });
   }
 };
+// Replay marks under the notes: green dot = on time, 早/晚 = early/late, ✕ = missed, 多 = extra.
+const MARK = { ON_TIME: ['', '#2e7d32'], EARLY: ['早', '#1565c0'], LATE: ['晚', '#e65100'], MISS: ['✕', '#c62828'], EXTRA: ['多', '#6a1b9a'] };
+let marks = [];
+function drawMarks() {
+  root.querySelectorAll('.mark').forEach(e => e.remove());
+  const stack = new Map(); // drums hit together share a position: stack them
+  for (const m of marks) {
+    const b = beatBoundsAt(m.tick);
+    if (!b) continue;
+    const level = stack.get(m.tick) || 0;
+    stack.set(m.tick, level + 1);
+    const d = document.createElement('div');
+    d.className = 'mark';
+    d.textContent = MARK[m.kind][0];
+    Object.assign(d.style, { left: b.x + 'px', top: (b.line.y + b.line.h + 2 - level * 14) + 'px', background: MARK[m.kind][1] });
+    if (m.kind === 'ON_TIME') Object.assign(d.style, { minWidth: '7px', height: '7px', marginTop: '3px' });
+    root.appendChild(d);
+  }
+}
+window.setMarks = list => { marks = list; drawMarks(); };
+api.postRenderFinished.on(drawMarks);
 // Selected step while editing. Bounds change with every render, so it is drawn again then.
 const selection = document.getElementById('selection');
 let selectedTick = null;

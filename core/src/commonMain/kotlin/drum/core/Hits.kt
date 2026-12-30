@@ -72,9 +72,9 @@ data class PracticeReport(
  * note is inside the window, so one missed note would shift all that follow.
  */
 class HitMatcher(
-    private val perfectMs: Double = 25.0,
+    private val perfectMs: Double = DEFAULT_PERFECT_MS,
     private val goodMs: Double = 50.0,
-    private val okMs: Double = 100.0,
+    private val okMs: Double = DEFAULT_OK_MS,
 ) {
     fun evaluate(
         chart: Chart,
@@ -159,6 +159,11 @@ class HitMatcher(
             SKIP_HIT -> h--
             else -> n--
         }
+    }
+
+    companion object {
+        const val DEFAULT_PERFECT_MS = 25.0
+        const val DEFAULT_OK_MS = 100.0
     }
 }
 
