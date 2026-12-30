@@ -1,6 +1,6 @@
 # ADR-0003: Pluggable transcribers, librosa baseline as the floor
 
-Status: accepted (2026-12-02)
+Status: accepted (2026-12-02). The omnizart part is superseded by ADR-0010.
 
 ## Context
 omnizart (MIT) is the planned drum transcriber, but it pins Python <= 3.8 and an old TensorFlow, and can't run in the cloud session. We need something that runs everywhere, so the whole flow and the bench work today.

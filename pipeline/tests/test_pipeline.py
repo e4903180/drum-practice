@@ -132,6 +132,61 @@ def test_chart_grid_starts_at_or_before_zero():
     assert [e["beat"] for e in chart["events"]] == [0.0, 2.0]
 
 
+def test_roland_edge_and_rim_notes():
+    assert gm_note_to_class(22) == gm_note_to_class(26) == "HH"
+    assert gm_note_to_class(58) == "TT"
+
+
+def test_band_magnitudes_timing_and_level_independence():
+    from drumpipe.features import FPS, N_BANDS, band_magnitudes
+
+    y = _synth_kit([(1.0, "KD")], dur=2.0)
+    a, b = band_magnitudes(y), band_magnitudes(y * 0.1)
+    assert a.shape == (201, N_BANDS)
+    np.testing.assert_allclose(a, b, rtol=1e-3, atol=1e-3)
+    rise = np.diff(a.sum(1)).argmax() + 1
+    assert abs(rise / FPS - 1.0) <= 0.03
+
+
+def test_pick_peaks_keeps_the_higher_of_two_close_peaks():
+    from drumpipe.transcribe import pick_peaks
+
+    p = np.zeros(50)
+    p[10], p[12], p[30], p[40] = 0.6, 0.8, 0.9, 0.2
+    assert pick_peaks(p, 0.5).tolist() == [12, 30]
+
+
+def test_crnn_maps_outputs_and_can_keep_the_baseline_hihat(tmp_path, monkeypatch):
+    from drumpipe.transcribe import CrnnBaselineHihatTranscriber, CrnnTranscriber
+
+    with pytest.raises(FileNotFoundError):
+        CrnnTranscriber(tmp_path)
+    (tmp_path / "crnn-egmd.onnx").write_bytes(b"")
+    meta = {"thresholds": {c: 0.5 for c in ("KD", "SD", "HH", "TT", "CY")}}
+    (tmp_path / "crnn-egmd.json").write_text(json.dumps(meta))
+    prob = np.zeros((401, 5), np.float32)
+    prob[100, 3] = prob[200, 4] = prob[300, 2] = 0.9  # TT, CY, and an HH that must be ignored
+    monkeypatch.setattr(CrnnTranscriber, "probabilities", lambda self, y: prob)
+    import soundfile as sf
+    sf.write(tmp_path / "d.wav", _synth_kit([(0.5, "HH"), (1.5, "HH")]), SR)
+    got = CrnnTranscriber(tmp_path).transcribe(tmp_path / "d.wav")
+    assert [(e.time, e.instrument) for e in got] == [(1.0, "TT"), (2.0, "CY"), (3.0, "HH")]
+    got = CrnnBaselineHihatTranscriber(tmp_path).transcribe(tmp_path / "d.wav")
+    assert [(e.time, e.instrument) for e in got if e.instrument != "HH"] == [(1.0, "TT"), (2.0, "CY")]
+    hh = [e.time for e in got if e.instrument == "HH"]
+    np.testing.assert_allclose(hh, [0.5, 1.5], atol=0.03)
+
+
+def test_pooled_score_counts_false_hits_in_tracks_without_the_class():
+    ref_a = [DrumEvent(1.0, "TT"), DrumEvent(2.0, "TT")]
+    est_a = [DrumEvent(1.0, "TT"), DrumEvent(2.0, "TT")]
+    rows = [{"scores": run_bench.score(ref_a, est_a)},
+            {"scores": run_bench.score([DrumEvent(1.0, "KD")], [DrumEvent(3.0, "TT"), DrumEvent(4.0, "TT")])}]
+    f, n_ref, found, false = run_bench.pooled(rows, "TT")
+    assert (n_ref, found, false) == (2, 2, 2)
+    assert f == pytest.approx(2 * 2 / (2 + 4))
+
+
 JOB = "a" * 32
 
 

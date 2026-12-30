@@ -18,3 +18,5 @@
 - Difficulty levels run on MDB Drums: the order makes sense (rank correlation 0.81 with style guesses). Baseline transcription moves the level by one on about half the tracks.
 - Practice video and synced replay (Android): records camera, mic sound, hits and song position on one clock. The replay shows the video, the chart with 早/晚/✕/多 marks and a scrolling hit lane, per loop pass. Judging and timing live in core (`Take`, `TakeReview`, `FollowSync`), so iOS can reuse them.
 - New emulator workflow records and replays a take with the virtual camera and uploads screenshots. It can't check real camera, mic or headphone delay.
+- Toms and cymbals (ADR-0010): own CRNN trained on E-GMD (CC BY 4.0). On MDB drum stems KD 0.963, SD 0.886, HH 0.745 (0.653 with another seed, so keep the baseline hi-hat), TT 0.411, CY 0.530 (baseline 0.765/0.572/0.725/0/0). Not the default yet: needs the Demucs check on the GPU PC. omnizart measured: worse hi-hat, dropped.
+- The bench report now also shows pooled F and false hits, so invented toms in songs without toms are visible.

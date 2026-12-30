@@ -17,9 +17,9 @@ for _n in (35, 36):
     _GM_TO_CLASS[_n] = "KD"
 for _n in (37, 38, 39, 40):
     _GM_TO_CLASS[_n] = "SD"
-for _n in (42, 44, 46):
+for _n in (22, 26, 42, 44, 46):  # 22/26: hi-hat edge on Roland kits
     _GM_TO_CLASS[_n] = "HH"
-for _n in (41, 43, 45, 47, 48, 50):
+for _n in (41, 43, 45, 47, 48, 50, 58):  # 58: low tom rim on Roland kits
     _GM_TO_CLASS[_n] = "TT"
 for _n in (49, 51, 52, 53, 55, 57, 59):
     _GM_TO_CLASS[_n] = "CY"
