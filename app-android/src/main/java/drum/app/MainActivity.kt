@@ -24,9 +24,7 @@ import androidx.compose.ui.unit.dp
 import drum.core.DifficultyGrader
 import drum.core.TutorText
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,9 +56,7 @@ private fun displayName(ctx: Context, uri: Uri): String =
 @Composable
 fun LibraryScreen(store: SongStore, onOpen: (Song) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var songs by remember { mutableStateOf(store.list()) }
-    var status by remember { mutableStateOf<String?>(null) }
+    val songs = remember(SongImports.finished) { store.list() }
     var showSettings by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(prefs(ctx).getString("server", "http://192.168.1.10:8765")!!) }
     var token by remember { mutableStateOf(prefs(ctx).getString("token", "")!!) }
@@ -68,21 +64,9 @@ fun LibraryScreen(store: SongStore, onOpen: (Song) -> Unit) {
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val name = displayName(ctx, uri)
-        val song = store.create(UUID.randomUUID().toString(), name.substringBeforeLast('.'))
-        scope.launch {
-            try {
-                PipelineClient(server, token).process(
-                    name, { ctx.contentResolver.openInputStream(uri)!! }, song,
-                ) { status = "$name：$it" }
-                status = null
-            } catch (e: Exception) {
-                store.delete(song)
-                status = "失敗：${e.message}"
-            }
-            songs = store.list()
-        }
+        SongImports.add(ctx, store, uri, displayName(ctx, uri), server, token)
     }
+    LaunchedEffect(Unit) { SongImports.resume(store, token) }
 
     Scaffold(
         topBar = {
@@ -98,7 +82,9 @@ fun LibraryScreen(store: SongStore, onOpen: (Song) -> Unit) {
         },
     ) { pad ->
         Column(Modifier.padding(pad)) {
-            status?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) }
+            SongImports.messages.values.forEach {
+                Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
+            }
             if (songs.isEmpty()) {
                 Text("還沒有歌曲。按「加入歌曲」選一個音檔，會送到你電腦上的處理伺服器分離鼓軌並轉成鼓譜。",
                     Modifier.padding(16.dp))
