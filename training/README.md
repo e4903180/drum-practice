@@ -4,7 +4,7 @@ A small network (163k parameters, conv + bidirectional GRU) that detects all fiv
 
 - Training data: [E-GMD](https://magenta.tensorflow.org/datasets/e-gmd) (CC BY 4.0), human performances on an e-kit rendered with 43 kits. Backing music for augmentation is built from [NSynth](https://magenta.tensorflow.org/datasets/nsynth) notes (CC BY 4.0).
 - MDB Drums is only used for measuring and for choosing the five thresholds. It never enters training, so the weights are free of its NonCommercial licence.
-- Weights are not in the repo. The pipeline looks for `crnn-egmd.onnx` and `crnn-egmd.json` in the folder named by `DRUM_MODELS`, default `~/.drumpipe/models`. A copy is in the project's shared files under `models/`.
+- Weights are not in the repo. The pipeline looks for `crnn-egmd.onnx` and `crnn-egmd.json` in the folder named by `DRUM_MODELS`, default `~/.drumpipe/models`. A copy is in the project's shared files under `models/crnn-egmd-v1`.
 
 ## On the Windows GPU PC
 ```

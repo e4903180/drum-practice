@@ -12,6 +12,5 @@
 4. Separation + baseline bench:
    `python bench\run_bench.py --name demucs-baseline --input full_mix --separator demucs`
 5. Job server for the app: `cd pipeline && uvicorn drumpipe.server:app --host 0.0.0.0 --port 8765` (set `DRUM_TOKEN` first).
-6. omnizart (optional): install Docker Desktop with WSL2 GPU support, then
-   `docker build -t drum-practice/omnizart pipeline\docker\omnizart`, then run the bench with `--transcriber omnizart --input drum_only --separator none`.
+6. Tom and cymbal detection: put `crnn-egmd.onnx` and `crnn-egmd.json` (project files, `models/crnn-egmd-v1`) in `%USERPROFILE%\.drumpipe\models`, then `powershell -ExecutionPolicy Bypass -File training\run_gpu.ps1`. It sets everything up and compares the transcribers on Demucs stems. Details: `training/README.md`.
 7. Written practice feedback (optional, costs Claude API credit): `pip install -r pipeline\requirements-ai.txt`, set `ANTHROPIC_API_KEY` in the same window (never in the repo), then start the server as in step 5. `DRUM_AI_DAILY_LIMIT` caps requests per day (default 50, 0 = off).

@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 from drumpipe.features import FPS, N_BANDS  # noqa: E402
 
 N_CLASSES = 5  # KD SD HH TT CY
-THRESHOLDS = {"KD": 0.7, "SD": 0.7, "HH": 0.5, "TT": 0.85, "CY": 0.6}  # see docs/adr/0010
+THRESHOLDS = {"KD": 0.75, "SD": 0.7, "HH": 0.5, "TT": 0.85, "CY": 0.6}  # see docs/adr/0010
 
 
 class CRNN(nn.Module):

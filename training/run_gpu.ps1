@@ -29,7 +29,9 @@ $env:DRUM_MODELS = $Models
 Run $py bench\run_bench.py --name demucs-baseline --input full_mix --separator demucs --transcriber baseline
 if (Test-Path "$Models\crnn-egmd.onnx") {
     Run $py bench\run_bench.py --name demucs-crnn --input full_mix --separator demucs --transcriber crnn
-    & $py bench\run_bench.py --compare demucs-baseline demucs-crnn
+    Run $py bench\run_bench.py --name demucs-crnn-hhb --input full_mix --separator demucs --transcriber crnn-hh-baseline
+    Write-Host "`nbaseline -> crnn"; & $py bench\run_bench.py --compare demucs-baseline demucs-crnn
+    Write-Host "`nbaseline -> crnn with the baseline's hi-hat"; & $py bench\run_bench.py --compare demucs-baseline demucs-crnn-hhb
 } else {
     Write-Host "No $Models\crnn-egmd.onnx: skipping the CRNN on Demucs stems."
 }

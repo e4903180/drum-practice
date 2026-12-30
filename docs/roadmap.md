@@ -4,7 +4,8 @@
 1. [x] Repo, docs, CI, collaboration rules
 2. [ ] Pipeline: separate (Demucs via python-audio-separator) → transcribe → chart (MIDI + chart JSON)
    - [x] Baseline transcriber (librosa, runs anywhere) + chart export
-   - [ ] Omnizart transcriber (Docker, tony's PC)
+   - [x] CRNN transcriber with toms and cymbals (ADR-0010); omnizart measured and dropped
+   - [ ] Check the CRNN on Demucs stems (`training/run_gpu.ps1`), then make it the default
    - [ ] Demucs separation on tony's GPU
 3. [x] Bench tool on MDB Drums (real recordings, CC BY-NC-SA, outside the repo)
 4. [x] KMP shared core: chart model, tempo map, loop/speed math, chart editing

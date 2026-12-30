@@ -156,13 +156,13 @@ def test_pick_peaks_keeps_the_higher_of_two_close_peaks():
     assert pick_peaks(p, 0.5).tolist() == [12, 30]
 
 
-def test_crnn_maps_outputs_and_takes_listed_classes_from_baseline(tmp_path, monkeypatch):
-    from drumpipe.transcribe import CrnnTranscriber
+def test_crnn_maps_outputs_and_can_keep_the_baseline_hihat(tmp_path, monkeypatch):
+    from drumpipe.transcribe import CrnnBaselineHihatTranscriber, CrnnTranscriber
 
     with pytest.raises(FileNotFoundError):
         CrnnTranscriber(tmp_path)
     (tmp_path / "crnn-egmd.onnx").write_bytes(b"")
-    meta = {"thresholds": {c: 0.5 for c in ("KD", "SD", "HH", "TT", "CY")}, "from_baseline": ["HH"]}
+    meta = {"thresholds": {c: 0.5 for c in ("KD", "SD", "HH", "TT", "CY")}}
     (tmp_path / "crnn-egmd.json").write_text(json.dumps(meta))
     prob = np.zeros((401, 5), np.float32)
     prob[100, 3] = prob[200, 4] = prob[300, 2] = 0.9  # TT, CY, and an HH that must be ignored
@@ -170,6 +170,8 @@ def test_crnn_maps_outputs_and_takes_listed_classes_from_baseline(tmp_path, monk
     import soundfile as sf
     sf.write(tmp_path / "d.wav", _synth_kit([(0.5, "HH"), (1.5, "HH")]), SR)
     got = CrnnTranscriber(tmp_path).transcribe(tmp_path / "d.wav")
+    assert [(e.time, e.instrument) for e in got] == [(1.0, "TT"), (2.0, "CY"), (3.0, "HH")]
+    got = CrnnBaselineHihatTranscriber(tmp_path).transcribe(tmp_path / "d.wav")
     assert [(e.time, e.instrument) for e in got if e.instrument != "HH"] == [(1.0, "TT"), (2.0, "CY")]
     hh = [e.time for e in got if e.instrument == "HH"]
     np.testing.assert_allclose(hh, [0.5, 1.5], atol=0.03)

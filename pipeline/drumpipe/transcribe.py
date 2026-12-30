@@ -106,13 +106,14 @@ def pick_peaks(p: np.ndarray, threshold: float, gap: int = 4) -> np.ndarray:
 class CrnnTranscriber(Transcriber):
     """Our CRNN (trained on E-GMD, CC BY 4.0; see training/README.md).
 
-    Looks for <name>.onnx and <name>.json (thresholds, classes taken from the
-    baseline) in the folder named by DRUM_MODELS, default ~/.drumpipe/models.
+    Looks for crnn-egmd.onnx and crnn-egmd.json (thresholds) in the folder named
+    by DRUM_MODELS, default ~/.drumpipe/models.
     """
 
     name = "crnn"
     model = "crnn-egmd"
     classes = ("KD", "SD", "HH", "TT", "CY")  # order of the network outputs
+    from_baseline: tuple = ()  # classes the baseline detects instead of the network
 
     def __init__(self, model_dir: Path | None = None):
         root = Path(model_dir or os.environ.get("DRUM_MODELS") or Path.home() / ".drumpipe" / "models")
@@ -123,7 +124,8 @@ class CrnnTranscriber(Transcriber):
         self._session = None
 
     def config(self) -> dict:
-        return {"transcriber": self.name, "model_file": self.path.name, **self.meta}
+        return {"transcriber": self.name, "model_file": self.path.name,
+                "from_baseline": list(self.from_baseline), **self.meta}
 
     def probabilities(self, y: np.ndarray) -> np.ndarray:
         """Mono 44.1 kHz audio -> (frames, 5) onset probabilities at 100 fps."""
@@ -144,7 +146,7 @@ class CrnnTranscriber(Transcriber):
         if len(y) < SR // 10:
             return []
         prob = self.probabilities(y)
-        keep = set(self.meta.get("from_baseline", []))
+        keep = set(self.from_baseline)
         events = [e for e in BaselineTranscriber().transcribe_array(y, SR) if e.instrument in keep] if keep else []
         for i, inst in enumerate(self.classes):
             if inst in keep:
@@ -152,6 +154,13 @@ class CrnnTranscriber(Transcriber):
             for k in pick_peaks(prob[:, i], self.meta["thresholds"][inst]):
                 events.append(DrumEvent(k / FPS, inst, int(np.clip(round(127 * prob[k, i]), 1, 127))))
         return sort_events(events)
+
+
+class CrnnBaselineHihatTranscriber(CrnnTranscriber):
+    """The network for everything but the hi-hat, which stays exactly as in the baseline."""
+
+    name = "crnn-hh-baseline"
+    from_baseline = ("HH",)
 
 
 class OmnizartTranscriber(Transcriber):
@@ -200,4 +209,4 @@ def events_from_midi(path: Path) -> list[DrumEvent]:
 
 
 TRANSCRIBERS = {"baseline": BaselineTranscriber, "crnn": CrnnTranscriber,
-                "omnizart": OmnizartTranscriber}
+                "crnn-hh-baseline": CrnnBaselineHihatTranscriber, "omnizart": OmnizartTranscriber}
