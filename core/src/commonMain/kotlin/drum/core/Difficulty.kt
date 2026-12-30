@@ -39,16 +39,20 @@ object DifficultyGrader {
         require(speed > 0)
         val bpb = chart.beatsPerBar
         val events = chart.events.filter { bars == null || BarRange.barOf(it.beat, bpb) in bars }
-        if (events.size < MIN_EVENTS) return null
+        return if (events.size < MIN_EVENTS) null else rate(chart, events, speed)
+    }
+
+    private fun rate(chart: Chart, events: List<ChartEvent>, speed: Double = 1.0): Difficulty {
+        val bpb = chart.beatsPerBar
         val byBar = events.groupBy { BarRange.barOf(it.beat, bpb) }
         val tm = chart.tempoMap
-        fun rate(pick: (ChartEvent) -> Boolean): Double = byBar.map { (bar, ev) ->
+        fun busyRate(pick: (ChartEvent) -> Boolean): Double = byBar.map { (bar, ev) ->
             val sec = tm.timeAt(bar.toDouble() * bpb) - tm.timeAt((bar - 1.0) * bpb)
             ev.count(pick) / sec * speed
         }.busy()
 
-        val handRate = rate { it.instrument != Instrument.KD }
-        val kickRate = rate { it.instrument == Instrument.KD }
+        val handRate = busyRate { it.instrument != Instrument.KD }
+        val kickRate = busyRate { it.instrument == Instrument.KD }
         val main = events.filter { it.instrument == Instrument.KD || it.instrument == Instrument.SD }
         val sync = if (main.isEmpty()) 0.0 else main.sumOf { offBeatWeight(it.beat) } / main.size
         val patterns = byBar.mapValues { (bar, ev) ->
@@ -66,13 +70,19 @@ object DifficultyGrader {
         return Difficulty(score, hands, kick, syncopation, changes, kit, handRate, kickRate)
     }
 
-    /** The hardest [length] bars in a row, or null when nothing can be graded. */
+    /**
+     * The hardest [length] bars in a row, or null when nothing can be graded.
+     * Compares the average of single bars: grading a window as a whole would
+     * prefer windows that mix one hard bar with a different easy one.
+     */
     fun hardestBars(chart: Chart, length: Int = 4): BarRange? {
+        if (chart.events.size < MIN_EVENTS) return null
         val n = chart.barCount
-        if (n <= length) return if (grade(chart) != null) BarRange(1, n) else null
-        return (1..n - length + 1).map { BarRange(it, it + length - 1) }
-            .mapNotNull { r -> grade(chart, bars = r)?.let { r to it.score } }
-            .maxByOrNull { it.second }?.first
+        if (n <= length) return BarRange(1, n)
+        val byBar = chart.events.groupBy { BarRange.barOf(it.beat, chart.beatsPerBar) }
+        val scores = (1..n).map { bar -> byBar[bar]?.let { rate(chart, it).score } ?: 0.0 }
+        return (1..n - length + 1).maxBy { first -> scores.subList(first - 1, first - 1 + length).sum() }
+            .let { BarRange(it, it + length - 1) }
     }
 
     private const val GRID = 24 // fits 16ths and triplets

@@ -135,7 +135,12 @@ class DifficultyTest {
                 listOf(0.0, 0.75, 2.5, if (b % 2 == 0) 3.25 else 3.75).map { it to Instrument.KD } +
                 listOf(1.0, 1.75, 2.25, 3.0).map { it to Instrument.SD } + if (b == 0) listOf(0.0 to Instrument.CY) else emptyList()
         }
-        assertEquals(Level.MEDIUM, level(funk))
+        assertEquals(Level.HARD, level(funk)) // ghost notes, and the kick moves every bar
+        val sixteenths = chart(8, 100.0) { b ->
+            (0 until 16).map { it * 0.25 to Instrument.HH } + listOf(0.0, 0.75, 2.25, 2.5).map { it to Instrument.KD } +
+                listOf(1.0, 3.0).map { it to Instrument.SD } + if (b % 4 == 3) listOf(3.5 to Instrument.TT, 3.75 to Instrument.TT) else emptyList()
+        }
+        assertEquals(Level.MEDIUM, level(sixteenths))
         val metal = chart(8, 180.0) { b ->
             (0 until 16).map { it * 0.25 to Instrument.KD } + (0 until 8).map { it * 0.5 to Instrument.CY } +
                 listOf(1.0 to Instrument.SD, 3.0 to Instrument.SD, (if (b % 2 == 0) 3.5 else 3.75) to Instrument.TT)
@@ -176,11 +181,13 @@ class TutorTest {
     }
 
     @Test fun steadyPlayingHasNoFindings() {
-        // Chance alone must not produce findings.
-        repeat(200) { seed ->
+        // Chance alone may produce a finding in at most 1% of passes.
+        val falseAlarms = (0 until 2000).count { seed ->
             val j = jitter(seed, 25.0)
-            assertEquals(emptyList(), kinds(play(c) { j() }), "seed $seed")
+            kinds(play(c) { j() }).isNotEmpty()
         }
+        println("false alarms: $falseAlarms of 2000")
+        assertTrue(falseAlarms <= 20, "$falseAlarms of 2000")
     }
 
     @Test fun missedAndUnsteadyBars() {

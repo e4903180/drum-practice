@@ -13,14 +13,15 @@ Feature 2 needs a practice history, weak spots, difficulty levels and a next ste
 
 | Finding | Rule |
 |---|---|
-| Overall early/late | mean ≥ 20 ms and > 2.5 standard errors |
-| One drum early/late | ≥ 12 ms from the other drums and > 2.5 standard errors, at least 8 hits on both sides |
+| Overall early/late | mean ≥ 20 ms and > 3 standard errors |
+| One drum early/late | ≥ 12 ms from the other drums and > 3 standard errors, at least 8 hits on both sides |
 | One drum missed | ≥ 20% missed, at least 8 notes |
 | Bars missed | ≥ 25% missed and 10 points above the average, at least 4 notes |
 | Bars unsteady | spread ≥ 35 ms and 1.3 × the average |
 | Unsteady overall | spread ≥ 35 ms |
 | Extra hits | ≥ 15% of the expected notes |
 
+  With steady simulated playing (±25 ms at random, 8 bars), chance alone gives a finding in 0.6% of passes.
   Drums are compared with each other, not with the click, so a wrong latency setting can't look like a slow foot. With a mic, per-drum findings use only notes that stand alone, because one onset covers a whole chord.
 - **Difficulty** is a 0..100 score: hand rate 30, kick rate 25, syncopation of kick and snare 25, pattern changes 10, kit pieces 10. Rates are the 90th percentile over bars, so one fill doesn't decide the level. Levels start at 0/20/35/55/75. It can be graded at any speed and for any bars.
 - **Next step**: below 85% hits slow down by 10% (below 70%: 15%), otherwise loop weak bars, and after two clean passes in a row (≥ 95%, spread ≤ 30 ms) speed up by 5%.

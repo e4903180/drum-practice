@@ -99,7 +99,7 @@ object Tutor {
     private const val MAX_BAR_FINDINGS = 3
     private const val OVERALL_MS = 20.0
     private const val DRUM_MS = 12.0
-    private const val SIGMAS = 2.5
+    private const val SIGMAS = 3.0 // several drums are tested at once, so be stricter than usual
     private const val UNSTEADY_MS = 35.0
     private const val CLEAN_ACCURACY = 0.95
     private const val CLEAN_STD_MS = 30.0
