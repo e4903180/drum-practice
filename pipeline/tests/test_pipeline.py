@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "bench"))
 
 from drumpipe.events import DrumEvent, gm_note_to_class  # noqa: E402
-from drumpipe.chart import build_chart, time_to_beat, write_midi  # noqa: E402
+from drumpipe.chart import build_chart, time_to_beat, write_chart_json, write_midi  # noqa: E402
 from drumpipe.transcribe import BaselineTranscriber, events_from_midi  # noqa: E402
 from drumpipe.separate import mix_stems  # noqa: E402
 import run_bench  # noqa: E402
@@ -105,7 +105,7 @@ def test_server_job_flow(tmp_path, monkeypatch):
     import drumpipe.server as server
     server = importlib.reload(server)
 
-    def fake_process(song, out):
+    def fake_process(song, out, title=None):
         out.mkdir(parents=True)
         (out / "chart.json").write_text('{"version": 1}')
         return {"chart": str(out / "chart.json"), "midi": None, "drums": None, "backing": None}
@@ -223,3 +223,33 @@ def test_server_token(tmp_path, monkeypatch):
     assert c.get(f"/jobs/{JOB}", headers={"Authorization": "Bearer x"}).status_code == 401
     monkeypatch.setenv("DRUM_TOKEN", "abc")
     assert c.get(f"/jobs/{JOB}", headers={"Authorization": "Bearer abc"}).status_code == 404
+
+
+@pytest.mark.parametrize("audio", ["silence", "one_hit", "tiny"])
+def test_songs_without_a_beat_still_give_an_openable_chart(tmp_path, audio):
+    import soundfile as sf
+    from drumpipe.process import process_song
+    y = {"silence": np.zeros(SR * 3), "tiny": np.zeros(300),
+         "one_hit": _synth_kit([(1.0, "KD")], dur=2.0)}[audio]
+    sf.write(tmp_path / "s.wav", y, SR)
+    out = process_song(tmp_path / "s.wav", tmp_path / "out", separator="none")
+    chart = json.loads(Path(out["chart"]).read_text(encoding="utf-8"))
+    assert len(chart["beats"]) >= 2 and np.all(np.diff(chart["beats"]) > 0)
+
+
+def test_chart_json_is_utf8_whatever_the_locale(tmp_path, monkeypatch):
+    # Windows (zh-TW) uses cp950 when no encoding is given.
+    real = Path.write_text
+    monkeypatch.setattr(Path, "write_text",
+                        lambda self, s, encoding="cp950", **kw: real(self, s, encoding=encoding, **kw))
+    title = "夜に駆ける 小幸運 😀"
+    write_chart_json(build_chart([], np.arange(0, 2, 0.5), title=title), tmp_path / "c.json")
+    assert json.loads((tmp_path / "c.json").read_bytes().decode("utf-8"))["title"] == title
+
+
+def test_server_passes_the_song_title(tmp_path, monkeypatch):
+    seen = []
+    _, c = _load_server(tmp_path, monkeypatch, lambda song, out, title=None: seen.append(title) or {"chart": None})
+    job = c.post("/jobs", files={"file": ("小幸運.mp3", b"x")}).json()["id"]
+    _wait(c, job, "done")
+    assert seen == ["小幸運"]
