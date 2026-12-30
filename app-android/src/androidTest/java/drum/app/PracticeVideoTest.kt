@@ -42,7 +42,17 @@ class PracticeVideoTest {
     private val device = UiDevice.getInstance(instrumentation)
 
     private fun find(s: BySelector, ms: Long = 20_000) =
-        device.wait(Until.findObject(s), ms).also { if (it == null) shot("missing") } ?: error("not on screen: $s")
+        device.wait(Until.findObject(s), ms) ?: run {
+            shot("missing")
+            error("not on screen: $s\n${whatIsOnScreen()}")
+        }
+
+    /** For the job log: is it the app, a system dialog or the launcher, and did something crash? */
+    private fun whatIsOnScreen(): String {
+        val texts = device.findObjects(By.textContains("")).mapNotNull { runCatching { it.text }.getOrNull() }
+        val log = device.executeShellCommand("logcat -d -v brief AndroidRuntime:E ActivityManager:E ActivityTaskManager:I *:S")
+        return "package ${device.currentPackageName}, texts $texts\n" + log.lines().takeLast(40).joinToString("\n")
+    }
 
     private fun shot(name: String) {
         val dir = File(context.getExternalFilesDir(null), "shots").apply { mkdirs() }
