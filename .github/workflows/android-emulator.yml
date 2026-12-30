@@ -54,8 +54,8 @@ jobs:
         if: always()
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          adb pull /sdcard/Android/data/drum.practice/files/shots shots || true
-          adb logcat -d > logcat.txt || true
+          timeout 60 adb pull /sdcard/Android/data/drum.practice/files/shots shots || true
+          timeout 30 adb logcat -d > logcat.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
