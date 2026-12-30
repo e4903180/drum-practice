@@ -3,11 +3,15 @@
 - BaselineTranscriber: band-split onset detection with librosa. Needs no
   model weights, so it runs anywhere (CI, cloud). It is the floor every model
   has to beat in the bench.
+- CrnnTranscriber: our own small network (training/), all five classes. Runs on
+  CPU with onnxruntime; the weights file is not in the repo.
 - OmnizartTranscriber: runs omnizart's drum model inside its Docker image
   (omnizart needs Python <= 3.8 and an old TensorFlow). Runs on the GPU PC.
 """
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -86,6 +90,70 @@ class BaselineTranscriber(Transcriber):
         return sort_events(events)
 
 
+def pick_peaks(p: np.ndarray, threshold: float, gap: int = 4) -> np.ndarray:
+    """Frames of local maxima >= threshold; within `gap` frames the higher one wins."""
+    peaks = np.where((p[1:-1] >= threshold) & (p[1:-1] >= p[:-2]) & (p[1:-1] > p[2:]))[0] + 1
+    out: list[int] = []
+    for k in peaks:
+        if out and k - out[-1] < gap:
+            if p[k] > p[out[-1]]:
+                out[-1] = int(k)
+        else:
+            out.append(int(k))
+    return np.array(out, int)
+
+
+class CrnnTranscriber(Transcriber):
+    """Our CRNN (trained on E-GMD, CC BY 4.0; see training/README.md).
+
+    Looks for <name>.onnx and <name>.json (thresholds, classes taken from the
+    baseline) in the folder named by DRUM_MODELS, default ~/.drumpipe/models.
+    """
+
+    name = "crnn"
+    model = "crnn-egmd"
+    classes = ("KD", "SD", "HH", "TT", "CY")  # order of the network outputs
+
+    def __init__(self, model_dir: Path | None = None):
+        root = Path(model_dir or os.environ.get("DRUM_MODELS") or Path.home() / ".drumpipe" / "models")
+        self.path = root / f"{self.model}.onnx"
+        if not self.path.is_file():
+            raise FileNotFoundError(f"{self.path} not found; see training/README.md for how to get the model")
+        self.meta = json.loads(self.path.with_suffix(".json").read_text())
+        self._session = None
+
+    def config(self) -> dict:
+        return {"transcriber": self.name, "model_file": self.path.name, **self.meta}
+
+    def probabilities(self, y: np.ndarray) -> np.ndarray:
+        """Mono 44.1 kHz audio -> (frames, 5) onset probabilities at 100 fps."""
+        import onnxruntime as ort
+
+        from .features import band_magnitudes
+
+        if self._session is None:
+            self._session = ort.InferenceSession(str(self.path), providers=["CPUExecutionProvider"])
+        return self._session.run(None, {"mag": band_magnitudes(y)[None]})[0][0]
+
+    def transcribe(self, drum_audio: Path) -> list[DrumEvent]:
+        import librosa
+
+        from .features import FPS, SR
+
+        y, _ = librosa.load(str(drum_audio), sr=SR, mono=True)
+        if len(y) < SR // 10:
+            return []
+        prob = self.probabilities(y)
+        keep = set(self.meta.get("from_baseline", []))
+        events = [e for e in BaselineTranscriber().transcribe_array(y, SR) if e.instrument in keep] if keep else []
+        for i, inst in enumerate(self.classes):
+            if inst in keep:
+                continue
+            for k in pick_peaks(prob[:, i], self.meta["thresholds"][inst]):
+                events.append(DrumEvent(k / FPS, inst, int(np.clip(round(127 * prob[k, i]), 1, 127))))
+        return sort_events(events)
+
+
 class OmnizartTranscriber(Transcriber):
     """Runs `omnizart drum transcribe` in the drum-practice/omnizart image.
 
@@ -131,4 +199,5 @@ def events_from_midi(path: Path) -> list[DrumEvent]:
     return sort_events(events)
 
 
-TRANSCRIBERS = {"baseline": BaselineTranscriber, "omnizart": OmnizartTranscriber}
+TRANSCRIBERS = {"baseline": BaselineTranscriber, "crnn": CrnnTranscriber,
+                "omnizart": OmnizartTranscriber}

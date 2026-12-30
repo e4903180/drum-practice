@@ -86,19 +86,31 @@ def score(ref: list[DrumEvent], est: list[DrumEvent]) -> dict:
     return out
 
 
+def pooled(rows: list[dict], c: str) -> tuple[float, int, int, int]:
+    """(F, reference hits, hits found, false hits) over all tracks together."""
+    vals = [r["scores"][c] for r in rows if c in r["scores"]]
+    n_ref, n_est = sum(v["n_ref"] for v in vals), sum(v["n_est"] for v in vals)
+    found = sum(round(v["r"] * v["n_ref"]) for v in vals)
+    return (2 * found / (n_ref + n_est) if n_ref + n_est else 0.0), n_ref, found, n_est - found
+
+
 def write_report(run_dir: Path, config: dict) -> str:
     rows = [json.loads(l) for l in (run_dir / "results.jsonl").read_text().splitlines() if l]
     same = all(config.get(k) == v for k, v in DEFAULTS.items() if k in config)
     lines = [f"Config: {json.dumps(config, sort_keys=True)} "
              f"({'matches' if same else 'differs from'} app defaults {json.dumps(DEFAULTS, sort_keys=True)})",
              "", f"Tracks: {len(rows)}", "",
-             "| Class | mean F | mean P | mean R | tracks |", "|---|---|---|---|---|"]
+             "Mean = average over tracks that contain the class. Pooled F counts all hits of all "
+             "tracks together, so false hits in tracks without the class count too.", "",
+             "| Class | mean F | mean P | mean R | tracks | pooled F | hits | found | false |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for c in CLASSES:
         vals = [r["scores"][c] for r in rows if c in r["scores"] and r["scores"][c]["n_ref"]]
         if vals:
             lines.append(f"| {c} | {np.mean([v['f'] for v in vals]):.3f} | "
                          f"{np.mean([v['p'] for v in vals]):.3f} | "
-                         f"{np.mean([v['r'] for v in vals]):.3f} | {len(vals)} |")
+                         f"{np.mean([v['r'] for v in vals]):.3f} | {len(vals)} | "
+                         "{:.3f} | {} | {} | {} |".format(*pooled(rows, c)))
     lines += ["", "| Track | " + " | ".join(CLASSES) + " | sec |", "|---|" + "---|" * (len(CLASSES) + 1)]
     for r in rows:
         cells = [f"{r['scores'][c]['f']:.2f}" if c in r["scores"] and r["scores"][c]["n_ref"] else "-"
