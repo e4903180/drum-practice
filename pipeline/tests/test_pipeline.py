@@ -253,3 +253,53 @@ def test_server_passes_the_song_title(tmp_path, monkeypatch):
     job = c.post("/jobs", files={"file": ("小幸運.mp3", b"x")}).json()["id"]
     _wait(c, job, "done")
     assert seen == ["小幸運"]
+
+
+def _bench_run(d, scores, tail=""):
+    d.mkdir()
+    rows = [{"track": t, "seconds": 1.0,
+             "scores": {c: {"f": f, "p": f, "r": f, "n_ref": 3, "n_est": 3} for c in run_bench.MAIN}}
+            for t, f in scores.items()]
+    (d / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows) + tail)
+    return d
+
+
+def test_bench_compare_flags_worse_and_needs_the_same_tracks(tmp_path):
+    before = _bench_run(tmp_path / "b", {"A": 0.9, "B": 0.1})
+    assert run_bench.compare(before, _bench_run(tmp_path / "w", {"A": 0.8, "B": 0.1})) == 1
+    assert run_bench.compare(before, _bench_run(tmp_path / "s", {"A": 0.9, "B": 0.1})) == 0
+    # worse on A, but the mean looks better because B is missing
+    with pytest.raises(SystemExit, match="can't compare"):
+        run_bench.compare(before, _bench_run(tmp_path / "m", {"A": 0.7}))
+    with pytest.raises(SystemExit, match="can't compare"):
+        run_bench.compare(before, _bench_run(tmp_path / "e", {}))
+
+
+def test_bench_ignores_only_a_cut_off_last_line(tmp_path):
+    d = _bench_run(tmp_path / "r", {"A": 0.5}, tail='{"track": "B", "sco')
+    assert [r["track"] for r in run_bench.load_rows(d)] == ["A"]
+    (d / "results.jsonl").write_text('{"tr\n{"track": "A"}\n')
+    with pytest.raises(ValueError):
+        run_bench.load_rows(d)
+
+
+def test_bench_resume_refuses_another_config(tmp_path, monkeypatch):
+    import soundfile as sf
+    data = tmp_path / "data" / "MDB Drums"
+    (data / "audio" / "drum_only").mkdir(parents=True)
+    (data / "annotations" / "class").mkdir(parents=True)
+    sf.write(data / "audio" / "drum_only" / "T_Drum.wav", _synth_kit([(1.0, "KD")], dur=2.0), SR)
+    (data / "annotations" / "class" / "T_class.txt").write_text("1.0 KD\n")
+    monkeypatch.setenv("DRUM_DATA", str(tmp_path / "data"))
+    monkeypatch.setattr(run_bench, "__file__", str(tmp_path / "bench" / "run_bench.py"))
+    args = ["--name", "r", "--input", "drum_only", "--separator", "none"]
+    run_bench.main(args)
+    results = tmp_path / "bench" / "runs" / "r" / "results.jsonl"
+    first = results.read_text()
+    with results.open("a") as f:
+        f.write('{"track": "half')  # killed while writing
+    run_bench.main(args)  # resumes: nothing left to do
+    assert results.read_text() == first
+    monkeypatch.setattr(run_bench, "WINDOW", 0.03)
+    with pytest.raises(SystemExit, match="another config"):
+        run_bench.main(args)
