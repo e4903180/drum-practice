@@ -108,6 +108,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
 
     // Scoring (feature 2 groundwork): hits from an e-drum (MIDI) or the mic.
     var input by remember { mutableStateOf<HitInput?>(null) }
+    var inputError by remember { mutableStateOf<String?>(null) }
     var report by remember { mutableStateOf<PracticeReport?>(null) }
     val latencyMs = remember {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt("latency_ms", 0)
@@ -145,26 +146,38 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
         cutPass(nextSec = target)
         player.seekTo((target * 1000).toLong())
     }
+    fun stopInput() {
+        input?.stop()
+        cutPass()
+        input = null
+    }
     fun startInput() {
         val midi = MidiHitInput(context)
         val inp: HitInput = if (midi.available()) midi else MicHitInput(capture::onAudio)
-        tracker.start(position()); report = null
-        inp.start { raw ->
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        tracker.start(position()); report = null; inputError = null
+        val onHit = { raw: RawHit ->
             capture.onHit(raw)
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
+            main.post {
                 // nanoTime of the hit -> song time, minus measured input latency
                 val ageSec = (System.nanoTime() - raw.nanos) / 1e9
                 val t = player.currentPosition / 1000.0 - (ageSec + latencyMs / 1000.0) * speed
                 // hits while paused have no song time
                 if (playing) tracker.add(Hit(t, raw.instrument, raw.velocity, raw.source))
             }
+            Unit
         }
-        input = inp
-    }
-    fun stopInput() {
-        input?.stop()
-        cutPass()
-        input = null
+        val onError = { message: String ->
+            main.post { if (input === inp) { stopInput(); inputError = message } }
+            Unit
+        }
+        try {
+            inp.start(onHit, onError)
+            input = inp
+        } catch (e: IllegalStateException) { // unplugged just now, or the mic is in use
+            inp.stop()
+            inputError = e.message
+        }
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startInput()
@@ -292,6 +305,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     )
                 }
                 saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                inputError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 historyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 report?.let { r ->
                     val tendency = when {
@@ -361,7 +375,7 @@ fun PracticeScreen(song: Song, store: SongStore, onBack: () -> Unit) {
                     onStart = {
                         if (mode == Mode.Edit) mode = Mode.Play
                         if (input == null) startInput()
-                        TakeCapture.Setup(editor.chart, latencyMs.toDouble(), input!!.name, input is MicHitInput)
+                        input?.let { TakeCapture.Setup(editor.chart, latencyMs.toDouble(), it.name, it is MicHitInput) }
                     },
                     onSaved = { if (it) { player.pause(); playing = false; stopInput(); showRecorder = false; showTakes = true } },
                 )

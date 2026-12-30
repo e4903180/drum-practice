@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
@@ -16,6 +17,7 @@ import drum.core.HitSource
 import drum.core.Instrument
 import drum.core.MidiDrumMap
 import drum.core.OnsetDetector
+import drum.core.SampleClock
 
 /** A raw hit from an input, timestamped with System.nanoTime(). */
 data class RawHit(val nanos: Long, val instrument: Instrument?, val velocity: Int, val source: HitSource)
@@ -23,7 +25,12 @@ data class RawHit(val nanos: Long, val instrument: Instrument?, val velocity: In
 interface HitInput {
     val name: String
     val source: HitSource
-    fun start(onHit: (RawHit) -> Unit)
+    /**
+     * [onHit] and [onError] can come from any thread. After [onError] (a message
+     * for the user) no more hits come, and the caller should [stop].
+     * @throws IllegalStateException with a message for the user when it can't start.
+     */
+    fun start(onHit: (RawHit) -> Unit, onError: (String) -> Unit)
     fun stop()
 }
 
@@ -32,6 +39,8 @@ class MidiHitInput(context: Context) : HitInput {
     private val mm = context.getSystemService(Context.MIDI_SERVICE) as MidiManager?
     private var device: MidiDevice? = null
     private var port: MidiOutputPort? = null
+    private var stopped = false
+    private var unplugged: MidiManager.DeviceCallback? = null
     override val name = "電子鼓（MIDI）"
     override val source = HitSource.MIDI
 
@@ -40,11 +49,22 @@ class MidiHitInput(context: Context) : HitInput {
     @Suppress("DEPRECATION") // getDevices() is fine down to minSdk 26
     private fun devices(): List<MidiDeviceInfo> = mm?.devices?.filter { it.outputPortCount > 0 }.orEmpty()
 
-    override fun start(onHit: (RawHit) -> Unit) {
+    @Suppress("DEPRECATION") // registerDeviceCallback(callback, handler), see getDevices()
+    override fun start(onHit: (RawHit) -> Unit, onError: (String) -> Unit) {
         val info = devices().firstOrNull() ?: error("沒有找到 MIDI 裝置")
+        val main = Handler(Looper.getMainLooper())
+        unplugged = object : MidiManager.DeviceCallback() {
+            override fun onDeviceRemoved(removed: MidiDeviceInfo) {
+                if (removed.id == info.id && !stopped) onError("電子鼓的連線中斷了")
+            }
+        }.also { mm!!.registerDeviceCallback(it, main) }
         mm!!.openDevice(info, { dev ->
-            device = dev ?: return@openDevice
-            port = dev.openOutputPort(0)?.also { p ->
+            if (stopped) { dev?.close(); return@openDevice } // stopped while it was opening
+            if (dev == null) { onError("無法開啟 MIDI 裝置"); return@openDevice }
+            device = dev
+            val out = dev.openOutputPort(0)
+            if (out == null) { onError("MIDI 裝置正被其他 App 使用"); return@openDevice }
+            port = out.also { p ->
                 p.connect(object : MidiReceiver() {
                     override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
                         var i = offset
@@ -69,10 +89,13 @@ class MidiHitInput(context: Context) : HitInput {
                     }
                 })
             }
-        }, Handler(Looper.getMainLooper()))
+        }, main)
     }
 
     override fun stop() {
+        stopped = true
+        unplugged?.let { mm?.unregisterDeviceCallback(it) }
+        unplugged = null
         port?.close(); device?.close()
         port = null; device = null
     }
@@ -92,30 +115,44 @@ class MicHitInput(private val audioTap: AudioTap? = null) : HitInput {
     private var thread: Thread? = null
 
     @SuppressLint("MissingPermission") // caller checks RECORD_AUDIO
-    override fun start(onHit: (RawHit) -> Unit) {
+    override fun start(onHit: (RawHit) -> Unit, onError: (String) -> Unit) {
         val sr = SAMPLE_RATE
         val minBuf = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         val rec = AudioRecord(
             MediaRecorder.AudioSource.UNPROCESSED, sr, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT, maxOf(minBuf, 4096 * 4),
+            AudioFormat.ENCODING_PCM_FLOAT, maxOf(minBuf, sr / 2 * Float.SIZE_BYTES), // room for a 0.5 s stall
         )
+        try {
+            check(rec.state == AudioRecord.STATE_INITIALIZED)
+            rec.startRecording()
+            check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) // e.g. another app holds the mic
+        } catch (e: IllegalStateException) {
+            rec.release()
+            throw IllegalStateException("無法使用麥克風，可能正被其他 App 使用", e)
+        }
         running = true
         thread = Thread {
             val det = OnsetDetector(sr)
             val block = FloatArray(512)
-            rec.startRecording()
-            // Map detector time (seconds since the first sample) to nanoTime.
-            // Read blocking, so the first read returns about when its last sample was recorded.
-            var startNanos = -1L
+            // Detector time (seconds since the first sample) -> nanoTime, see SampleClock.
+            val clock = SampleClock(sr)
+            val stamp = AudioTimestamp()
             var samples = 0L
             while (running) {
                 val n = rec.read(block, 0, block.size, AudioRecord.READ_BLOCKING)
-                if (n <= 0) continue
+                if (n < 0) { // the mic is gone; reading again would fail forever
+                    if (running) onError("麥克風中斷了（錯誤 $n）")
+                    break
+                }
+                if (n == 0) continue
                 samples += n
-                if (startNanos < 0) startNanos = System.nanoTime() - samples * 1_000_000_000L / sr
-                audioTap?.invoke(block, n, startNanos + (samples - n) * 1_000_000_000L / sr)
+                clock.onRead(samples, System.nanoTime())
+                if (rec.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                    clock.onTimestamp(stamp.framePosition, stamp.nanoTime)
+                }
+                audioTap?.invoke(block, n, clock.nanosAt(samples - n))
                 for (t in det.process(block, n)) {
-                    onHit(RawHit(startNanos + (t * 1e9).toLong(), null, 100, HitSource.MIC))
+                    onHit(RawHit(clock.nanosAt((t * sr).toLong()), null, 100, HitSource.MIC))
                 }
             }
             rec.stop()

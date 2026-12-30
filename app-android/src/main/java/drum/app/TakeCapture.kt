@@ -66,6 +66,7 @@ class TakeCapture(private val context: Context, private val store: TakeStore) {
         val hits = ArrayList<TakeHit>()
         val pcm = BufferedOutputStream(files.rawAudio.outputStream())
         var audioStartNanos: Long? = null
+        var audioSamples = 0L
         var audioClosed = false
         var videoStartNanos: Long? = null
         val videoDone = CompletableDeferred<Boolean>()
@@ -100,7 +101,13 @@ class TakeCapture(private val context: Context, private val store: TakeStore) {
         active = a
         // With an e-drum the mic is free: use it for the sound of the room.
         if (!setup.inputIsMic && granted(context, Manifest.permission.RECORD_AUDIO)) {
-            a.extraMic = MicHitInput(::onAudio).also { it.start { } }
+            val mic = MicHitInput(::onAudio)
+            try {
+                mic.start(onHit = {}, onError = { message = it })
+                a.extraMic = mic
+            } catch (e: IllegalStateException) { // the video and the hits still work without it
+                message = e.message
+            }
         }
         a.recording = video.output.prepareRecording(context, FileOutputOptions.Builder(a.files.video).build())
             .start(ContextCompat.getMainExecutor(context)) { ev -> onVideoEvent(a, ev) }
@@ -137,7 +144,15 @@ class TakeCapture(private val context: Context, private val store: TakeStore) {
         val a = active ?: return
         synchronized(a) {
             if (a.audioClosed) return
-            if (a.audioStartNanos == null) a.audioStartNanos = startNanos
+            val first = a.audioStartNanos ?: startNanos.also { a.audioStartNanos = it }
+            // The WAV has no timestamps, so lost samples become silence, or all later sound would be early.
+            val due = first + (a.audioSamples * 1e9 / MicHitInput.SAMPLE_RATE).toLong()
+            val lost = (startNanos - due) * MicHitInput.SAMPLE_RATE / 1_000_000_000L
+            if (lost > MicHitInput.SAMPLE_RATE / 10) {
+                a.pcm.write(ByteArray(lost.toInt() * 2))
+                a.audioSamples += lost
+            }
+            a.audioSamples += count
             for (i in 0 until count) {
                 val s = (block[i].coerceIn(-1f, 1f) * 32767f).toInt()
                 a.pcm.write(s and 0xFF)
@@ -216,14 +231,14 @@ internal fun granted(context: Context, permission: String) =
 
 /**
  * Small camera preview over the chart with record/stop. [onStart] turns the hit
- * input on and returns what the take needs to remember.
+ * input on and returns what the take needs to remember, or null if the input failed.
  */
 @SuppressLint("SourceLockedOrientationActivity")
 @Composable
 fun RecordPanel(
     capture: TakeCapture,
     modifier: Modifier = Modifier,
-    onStart: () -> TakeCapture.Setup,
+    onStart: () -> TakeCapture.Setup?,
     onSaved: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -316,7 +331,7 @@ fun RecordPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (recordingSince == null) {
-                    IconButton(enabled = allowed && cameraError == null && !capture.busy, onClick = { capture.start(video, onStart()) }) {
+                    IconButton(enabled = allowed && cameraError == null && !capture.busy, onClick = { onStart()?.let { capture.start(video, it) } }) {
                         Icon(Icons.Filled.FiberManualRecord, "開始錄影", tint = Color(0xFFC62828))
                     }
                     IconButton(enabled = !capture.busy, onClick = { front = !front }) {
